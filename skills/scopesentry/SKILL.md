@@ -1,18 +1,20 @@
 ---
-
-## name: scopesentry-mcp
+name: scopesentry
+mcps: ScopeSentry
 description: 通过 ScopeSentry MCP 管理安全扫描平台（项目、任务、模板、资产、节点）。在用户提到 ScopeSentry、MCP、API Key、扫描任务、资产查询时使用。
+---
 
 # ScopeSentry MCP 使用指南
 
-面向**已部署 ScopeSentry 实例**的用户。通过 Cursor（或其他 MCP 客户端）连接平台，无需本地源码。
+面向**已部署 ScopeSentry 实例**的用户。在 ARTEX 内通过「功能 → 资产同步」接上 ScopeSentry 的 MCP 通道，无需本地源码。
 
 ## 1. 准备工作
 
 ### 1.1 确认服务可访问
 
-- 默认 Web 界面：`http://<主机>`
-- MCP 端点：`http://<主机>/mcp`（若前面有反向代理或前端代理，以实际 `/mcp` 地址为准）
+- 默认 Web 界面：`http://<主机>:8082`
+- MCP 端点：`http://<主机>:8082/mcp`（若前面有反向代理或前端代理，以实际 `/mcp` 地址为准）
+- 本机部署：ScopeSentry 仓库下 `docker compose -f single-host-deployment.yml up -d`，默认地址即 `http://127.0.0.1:8082/mcp`
 
 ### 1.2 创建 API Key
 
@@ -20,26 +22,22 @@ description: 通过 ScopeSentry MCP 管理安全扫描平台（项目、任务�
 2. 进入 **API Key** 管理页创建密钥（或通过管理员提供的接口创建）
 3. 保存返回的 `ssk_...` 字符串（**仅显示一次**）
 
-### 1.3 配置 Cursor MCP
+### 1.3 在 ARTEX 里配置数据源
 
-Cursor → Settings → MCP → 添加服务器：
+ARTEX →「功能 → **资产同步**」→「数据源状态」卡：
 
-```json
-{
-  "mcpServers": {
-    "scopesentry": {
-      "url": "http://<你的主机>:8082/mcp",
-      "headers": {
-        "X-API-Key": "ssk_你的密钥"
-      }
-    }
-  }
-}
-```
+- **MCP 地址**：默认已预填 `http://127.0.0.1:8082/mcp`（指向本机 ScopeSentry，可按实际部署修改）
+- **API Key（X-API-Key）**：粘贴上一步的 `ssk_...`
 
-也可使用：`Authorization: Bearer ssk_你的密钥`
+保存后 ARTEX 会自动启用数据源并立即发现工具：状态徽章变为「已连接」，并显示已发现的工具数。
+**地址与密钥都非空才会启用**；密钥留空则保留原值。
 
-配置完成后重启 MCP 或重载 Cursor，确认工具列表中出现 `list_projects`、`list_assets` 等。
+> 也可以用 `Authorization: Bearer ssk_你的密钥` 代替 `X-API-Key`（ARTEX 的 MCP 行 env map 同时充当 HTTP 头）。
+
+### 1.4 两条用法
+
+- **资产同步（推荐）**：在「资产同步」页选「项目」或「任务」维度，勾目标与资产类型，即可把 ScopeSentry 资产归并进 ARTEX 的公司范围与资产库 —— 这种情况下**不需要**加载本技能。
+- **直接操作 ScopeSentry（进阶）**：本技能声明了 `mcps: ScopeSentry`，加载本技能后可直接调用 ScopeSentry 的 MCP 工具（建扫描任务、查资产等）。工具受**技能门控**约束：需先在「系统 → Skill」对本 agent 打开 `scopesentry` 技能，再加载技能，工具才会解锁。
 
 ---
 
