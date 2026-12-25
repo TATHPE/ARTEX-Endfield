@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -19,5 +20,25 @@ func TestSSServiceItemParsesFaviconMMH3(t *testing.T) {
 	}
 	if len(it.Products) != 1 || it.Products[0] != "nginx" {
 		t.Fatalf("expected Products=[nginx], got %v", it.Products)
+	}
+}
+
+func TestSSExtractPasswordOutput(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+		ok   bool
+	}{
+		{"password with slash and newline", "4g>zb%tAb/nj5>Sq\n", "4g>zb%tAb/nj5>Sq", true},
+		{"empty", "", "", false},
+		{"shell error with spaces rejected", "Error: No such container: scope-sentry", "", false},
+		{"too long rejected", strings.Repeat("a", 129), "", false},
+	}
+	for _, c := range cases {
+		got, ok := ssExtractPasswordOutput(c.in)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("%s: got (%q,%v) want (%q,%v)", c.name, got, ok, c.want, c.ok)
+		}
 	}
 }

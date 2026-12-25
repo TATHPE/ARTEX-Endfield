@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -571,4 +572,164 @@ func queryInt(r *http.Request, key string, def int) int {
 		}
 	}
 	return def
+}
+
+// ---------- POST /api/sync/scopesentry/connect ----------
+// Connects ARTEX to an already-running local ScopeSentry instance (or directly
+// applies a given API key) without running docker compose.
+
+func (s *Server) ssSaveAndEnableDatasource(ctx context.Context, pg *db.DB, mcpURL, apiKey string) (int64, error) {
+	m, err := s.findMCPByName(scopeSentryMCPName)
+	if err != nil {
+		return 0, err
+	}
+	if m == nil {
+		m = &db.MCPServer{Name: scopeSentryMCPName, Transport: "http", Env: json.RawMessage(`{"X-API-Key":""}`)}
+	}
+	if mcpURL != "" {
+		m.URL = mcpURL
+	}
+	if apiKey != "" {
+		env, _ := json.Marshal(map[string]string{"X-API-Key": apiKey})
+		m.Env = env
+	}
+	m.Transport = "http"
+	m.Enabled = m.URL != "" && envHasValue(m.Env)
+	id, err := pg.SaveMCP(m)
+	if err != nil {
+		return 0, err
+	}
+	m.ID = id
+	if m.Enabled {
+		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_ = s.discoverAndCacheMCP(dctx, m)
+		cancel()
+		if err := pg.EnsureScopeSentrySkillVisibility(); err != nil {
+			log.Printf("[sync/scopesentry] bind scopesentry skill visibility: %v", err)
+		}
+	}
+	return id, nil
+}
+
+func ssBaseReachable(base string) bool {
+	base = strings.TrimRight(base, "/")
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get(base + "/")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode < 500
+}
+
+func ssExtractPasswordOutput(out string) (string, bool) {
+	s := strings.TrimSpace(out)
+	if s == "" || len(s) > 128 || strings.ContainsAny(s, " \r\n\t") {
+		return "", false
+	}
+	return s, true
+}
+
+// ssReadInitPasswordFile reads ScopeSentry's on-disk PASSWORD file written by
+// initdb inside the running container (persists across restarts and log rotation,
+// unlike docker logs). User is fixed to "ScopeSentry" by ScopeSentry initdb.
+func ssReadInitPasswordFile(ctx context.Context) (string, bool) {
+	bin := ssDockerPath()
+	if bin == "" {
+		return "", false
+	}
+	script := `for p in /opt/ScopeSentry/PASSWORD /app/PASSWORD ./PASSWORD; do if [ -f "$p" ]; then cat "$p"; exit 0; fi; done; exit 1`
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, bin, "exec", "scope-sentry", "sh", "-c", script).CombinedOutput()
+	if err != nil {
+		return "", false
+	}
+	return ssExtractPasswordOutput(string(out))
+}
+
+func (s *Server) syncSSConnect(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var body struct {
+		URL           string `json:"url"`
+		APIKey        string `json:"api_key"`
+		AdminUser     string `json:"admin_user"`
+		AdminPassword string `json:"admin_password"`
+	}
+	_ = decode(r, &body)
+	body.APIKey = strings.TrimSpace(body.APIKey)
+	body.URL = strings.TrimSpace(body.URL)
+	body.AdminPassword = strings.TrimSpace(body.AdminPassword)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+
+	if body.APIKey != "" {
+		mcpURL := body.URL
+		if mcpURL == "" {
+			mcpURL = ssMCPURL
+		}
+		id, err := s.ssSaveAndEnableDatasource(ctx, pg, mcpURL, body.APIKey)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "id": id, "enabled": true, "mode": "api_key"})
+		return
+	}
+
+	mcpURL := ssMCPURL
+	base := ssServiceURL
+	if body.URL != "" {
+		mcpURL = strings.TrimRight(body.URL, "/")
+		base = strings.TrimRight(strings.TrimSuffix(mcpURL, "/mcp"), "/")
+	}
+	if !ssBaseReachable(base) {
+		writeErr(w, 400, "未检测到 ScopeSentry 服务在 "+base+" 运行；请先启动已有实例，或在确认本机无实例后使用部署功能")
+		return
+	}
+
+	user := strings.TrimSpace(body.AdminUser)
+	if user == "" {
+		user = "ScopeSentry"
+	}
+	pass := body.AdminPassword
+	if pass == "" {
+		if p, ok := ssReadInitPasswordFile(ctx); ok {
+			pass = p
+		} else if bin := ssDockerPath(); bin != "" {
+			lctx, lcancel := context.WithTimeout(ctx, 10*time.Second)
+			logs, lerr := exec.CommandContext(lctx, bin, "logs", "scope-sentry").CombinedOutput()
+			lcancel()
+			if lerr == nil {
+				_, lp, ok := ssParseInitPassword(string(logs))
+				if ok {
+					pass = lp
+				}
+			}
+		}
+	}
+	if pass == "" {
+		writeErr(w, 409, "已检测到本机 ScopeSentry 正在运行，但未找到初始口令文件（可能改过密码）。请直接粘贴 API Key，或填写管理员密码后点「一键连接」。")
+		return
+	}
+	token, err := ssLogin(ctx, base, user, pass)
+	if err != nil {
+		writeErr(w, 400, "登录 ScopeSentry 失败："+err.Error()+"（若密码已改，请填写当前管理员密码或粘贴 API Key）")
+		return
+	}
+	key, err := ssCreateAPIKey(ctx, base, token, ssAPIKeyName)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	id, err := s.ssSaveAndEnableDatasource(ctx, pg, mcpURL, key)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "id": id, "enabled": true, "mode": "existing_instance"})
 }

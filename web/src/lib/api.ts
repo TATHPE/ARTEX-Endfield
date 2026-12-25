@@ -1218,6 +1218,8 @@ export const api = {
     ),
   ssDatasource: (body: { url?: string; api_key?: string }) =>
     post<{ id: number; enabled: boolean }>("/sync/scopesentry/datasource", body),
+  ssConnect: (body?: { url?: string; api_key?: string; admin_user?: string; admin_password?: string }) =>
+    post<{ ok: boolean; id: number; enabled: boolean; mode?: string }>("/sync/scopesentry/connect", body ?? {}),
   ssDeployStatus: () =>
     get<{
       state: string;

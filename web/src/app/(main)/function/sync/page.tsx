@@ -2,7 +2,15 @@
 
 import * as React from "react";
 
-import { AlertCircleIcon, CheckCircle2Icon, DownloadIcon, PlugZapIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  PlugZapIcon,
+  RefreshCwIcon,
+  SearchIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -121,20 +129,112 @@ function ScopeSentryPanel() {
 
   return (
     <div className="space-y-4">
+      <ScopeSentryEntryCard status={status} deploy={deploy} onChanged={loadStatus} />
       <DataSourceCard status={status} loading={loadingStatus} onChanged={loadStatus} />
       {ready ? (
         <SyncWorkbench />
       ) : (
         <>
-          <ScopeSentryDeployCard deploy={deploy} busy={deploying} onDeploy={startDeploy} />
+          {!deploy?.service_ready ? <ScopeSentryDeployCard deploy={deploy} busy={deploying} onDeploy={startDeploy} /> : null}
           <Card>
             <CardContent className="py-8 text-center text-muted-foreground text-sm">
-              数据源就绪后即可选择项目 / 任务进行同步。
+              {deploy?.service_ready
+                ? "检测到本机 ScopeSentry 正在运行，请在上方点「一键连接已有 ScopeSentry」（或粘贴 API Key 保存）后在此选择项目 / 任务进行同步。"
+                : "数据源就绪后即可选择项目 / 任务进行同步，或点上方「打开 ScopeSentry 控制台」去网页操作。"}
             </CardContent>
           </Card>
         </>
       )}
     </div>
+  );
+}
+
+const SCOPE_SENTRY_CONSOLE_URL = "http://127.0.0.1:8082";
+
+function ScopeSentryEntryCard({
+  status,
+  deploy,
+  onChanged,
+}: {
+  status: SSStatus | null;
+  deploy: SSDeployStatus | null;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const [adminPassword, setAdminPassword] = React.useState("");
+  const serviceRunning = !!deploy?.service_ready;
+  const mcpReady = !!status?.reachable;
+
+  const connectExisting = async () => {
+    setBusy(true);
+    try {
+      await api.ssConnect({ admin_password: adminPassword.trim() || undefined });
+      toast.success("已连接本机 ScopeSentry，同步工作台与 AI 工具已就绪");
+      setAdminPassword("");
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toolCount = status ? status.tools.length : 0;
+  let bodyContent: React.ReactNode;
+  if (mcpReady) {
+    bodyContent = (
+      <p>
+        已连接到本机 ScopeSentry（{SCOPE_SENTRY_CONSOLE_URL}）：下方可直接同步项目/任务资产；在 AI 对话或任务中也可让 worker / pentest
+        加载 scopesentry 技能调用 17 个测绘工具。需要完整项目/扫描/插件管理时点「打开 ScopeSentry 控制台」，会在系统浏览器打开它的原生网页。
+      </p>
+    );
+  } else if (serviceRunning) {
+    bodyContent = (
+      <div className="space-y-2">
+        <p>
+          已检测到本机 ScopeSentry 正在运行（{SCOPE_SENTRY_CONSOLE_URL}），但 ARTEX 尚未连上。点「一键连接已有 ScopeSentry」会自动读取初始口令创建 API
+          Key（不重建容器、不动数据）；也可以直接打开网页控制台操作。
+        </p>
+        <div className="flex max-w-md items-center gap-2">
+          <Input
+            type="password"
+            value={adminPassword}
+            onChange={(e) => setAdminPassword(e.target.value)}
+            placeholder="可选：管理员密码（改过初始密码时填，然后再点一键连接）"
+          />
+        </div>
+      </div>
+    );
+  } else {
+    bodyContent = (
+      <p>
+        未检测到 {SCOPE_SENTRY_CONSOLE_URL} 上有 ScopeSentry 在运行。若你已在别处部署，可在下方数据源卡填入 MCP 地址和 API
+        Key；若本机尚未部署，可使用下方「一键部署 ScopeSentry」。
+      </p>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          <span>ScopeSentry 使用入口</span>
+          {serviceRunning ? <Badge variant="secondary">本机服务运行中</Badge> : <Badge>未检测到本机服务</Badge>}
+          {mcpReady ? <Badge>已连接 MCP · {toolCount} 工具</Badge> : <Badge variant="secondary">未连接 MCP</Badge>}
+        </CardTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => window.open(SCOPE_SENTRY_CONSOLE_URL, "_blank", "noopener")}>
+            <ExternalLinkIcon className="size-4" /> 打开 ScopeSentry 控制台
+          </Button>
+          {serviceRunning && !mcpReady ? (
+            <Button size="sm" onClick={connectExisting} disabled={busy}>
+              <PlugZapIcon className="size-4" /> {busy ? "连接中…" : "一键连接已有 ScopeSentry"}
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2 text-muted-foreground text-xs">{bodyContent}</CardContent>
+    </Card>
   );
 }
 

@@ -938,6 +938,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sync/scopesentry/deploy-status", s.ssDeployStatus)
 	mux.HandleFunc("POST /api/sync/scopesentry/deploy", s.ssDeployStart)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)
+	mux.HandleFunc("POST /api/sync/scopesentry/connect", s.syncSSConnect)
 	mux.HandleFunc("GET /api/sync/scopesentry/projects", s.syncSSProjects)
 	mux.HandleFunc("GET /api/sync/scopesentry/tasks", s.syncSSTasks)
 	mux.HandleFunc("POST /api/sync/scopesentry/sync", s.syncSSRun)

@@ -6,6 +6,7 @@
 
 ### Added
 
+- **ScopeSentry 使用入口与「连接已有实例」**：「功能 → 资产同步」页顶部新增常驻「ScopeSentry 使用入口」卡，直接展示本机 ScopeSentry 运行状态与 MCP 连接状态，提供「打开 ScopeSentry 控制台」按钮（在系统浏览器打开 `http://127.0.0.1:8082` 原生网页）。本机 `8082` 已运行 ScopeSentry 但 ARTEX 未连接时，优先展示「一键连接已有 ScopeSentry」（新增 `POST /api/sync/scopesentry/connect`：自动读取容器内 `PASSWORD` 文件或日志初始口令/支持手动填管理员密码 → 登录创建 API Key → 启用 MCP 发现 17 工具并绑定 `scopesentry` 技能），**不再向已有实例的用户展示「一键部署」按钮**，避免误跑 compose 撞端口或重建已有容器。
 - **ScopeSentry 一键部署**（随包 compose + 一键引导）：安装包内含 `resources/scopesentry/` 的 compose；「资产同步」页在数据源不可用时给出「一键部署 ScopeSentry」按钮 —— ① 检查 Docker（按绝对路径兜底查找，安装后的应用进程 PATH 里通常没有 docker）② 首次部署**随机生成 .env**（Mongo/Redis 口令不随包、不进仓库；已存在则不改动，否则重建容器会与数据卷里的凭据对不上）③ 拉起容器 ④ 等服务就绪 ⑤ 从容器日志取初始管理员口令 ⑥ 登录并创建 MCP API Key ⑦ 写回并启用 MCP 行、发现 17 个工具、绑定 `scopesentry` 技能。若当前进程连不上 Docker 守护进程（Docker Desktop 的引擎管道对令牌敏感，常见报 "permission denied"），页面直接给出可复制的 `docker compose` 命令，不让用户卡死。卸载时自动停容器并把数据备份到 `%LOCALAPPDATA%\ARTEX\uninstall-backup`。
 - **ScopeSentry 整合开箱化**：MCP 行 `ScopeSentry` 的地址默认预填 `http://127.0.0.1:8082/mcp`（仅在地址为空时生效，不覆盖用户已填的值，也不自动启用）；接上 ScopeSentry 后自动把 `scopesentry` 技能对 worker / pentest 打开（一次性，之后手动关闭不会被重新打开）；资产同步页在"已启用但不可达"时给出可操作提示。
 
