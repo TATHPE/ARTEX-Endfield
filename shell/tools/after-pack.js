@@ -10,17 +10,24 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 function findRcedit() {
-  const root = path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign');
-  let entries = [];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return null;
+  const roots = [];
+  if (process.env.ELECTRON_BUILDER_CACHE) {
+    roots.push(path.join(process.env.ELECTRON_BUILDER_CACHE, 'Cache', 'winCodeSign'));
+    roots.push(path.join(process.env.ELECTRON_BUILDER_CACHE, 'winCodeSign'));
   }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const candidate = path.join(root, entry.name, 'rcedit-x64.exe');
-    if (fs.existsSync(candidate)) return candidate;
+  roots.push(path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign'));
+  for (const root of roots) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join(root, entry.name, 'rcedit-x64.exe');
+      if (fs.existsSync(candidate)) return candidate;
+    }
   }
   return null;
 }
@@ -32,17 +39,14 @@ module.exports = async function afterPack(context) {
   const version = context.packager.appInfo.version || '0.3.19';
 
   if (!fs.existsSync(exe)) {
-    console.log('[afterPack] executable not found, skipping stamp:', exe);
-    return;
+    throw new Error('[afterPack] executable not found: ' + exe);
   }
   if (!fs.existsSync(ico)) {
-    console.log('[afterPack] icon not found, skipping stamp:', ico);
-    return;
+    throw new Error('[afterPack] icon not found: ' + ico);
   }
   const rcedit = findRcedit();
   if (!rcedit) {
-    console.log('[afterPack] rcedit not in cache, icon left untouched');
-    return;
+    throw new Error('[afterPack] rcedit-x64.exe not found in electron-builder cache; refusing to leave default Electron icon');
   }
 
   execFileSync(

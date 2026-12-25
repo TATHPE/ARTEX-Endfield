@@ -24,17 +24,28 @@
 
 ## 构建
 
-前置：`../payload/{artex,pgsql,node,rea/node_modules}` 必须是已备好的 payload（`extraResources` 从那里取）。
+### 一键脚本构建（推荐，2026-12-25 起）
 
 ```powershell
-cd shell
-npm install                                  # 若尚无 node_modules
-npx electron-builder --win nsis --x64        # 产物：dist/ARTEX-Endfield-Setup-<version>.exe
+# 在仓库根执行；版本号只需改 web/package.json 的 version（单一来源，自动同步到 shell/package.json）
+node shell/tools/build-desktop.mjs
+# 可选参数：--src <旧payload源目录>（默认 ../build/payload） · --out <输出目录>（默认 shell/dist） · --skip-web
 ```
 
-- `build.win.signAndEditExecutable=false`：绕开 electron-builder 的签名/rcedit 步骤（非管理员环境下 winCodeSign 需要符号链接特权），图标与版本信息改由 `tools/after-pack.js` 用缓存里的 `rcedit-x64.exe` 覆盖。
-- 安装包**不含** Ghidra / IDA（深度反编译由用户按需自备）；REA 运行时（`node.exe` + `rea-agents`）随 payload 分发。
-- `extraResources` 的 `from` 相对**项目目录**解析，写错会静默跳过（打包日志里会有 `file source doesn't exist`），装出来的包会小得可疑 —— 打完包请核对体积。
+`tools/build-desktop.mjs` 会依次自动完成：
+
+1. 同步版本号（`web/package.json` → `shell/package.json`），把最新 `build/icon.ico`、`icon-1024.png` 写入 `web/src/app/favicon.ico` 与 `icon.png`；
+2. 执行 Next 静态导出（`NEXT_EXPORT=1 next build`）并复制 `web/out` 到 `server/webui/dist`；
+3. 用 `go build -tags embedui ... -X main.version=<version>` 编译最新后端 `artex.exe`；
+4. 组装干净的 `payload/`（已被 `.gitignore` 忽略）到 `../payload` 同级的 **`repo/payload`**（供 `../payload/*` 的 `extraResources` 读取）：只取 `pgsql`（不含运行时数据目录）、`node`、`rea/node_modules`，`artex` 只含最新编译的 `artex.exe`、仓库最新 `skills/`、最新文档与运行脚本/示例配置；**绝不带入 `pgdata`、`pglog`、`config.json`、`jwt.key`、`data`、日志**；打包前硬性校验 MSVC 三个 DLL 与 REA `rea.mjs` 齐全，缺任一立即中止；
+5. 调用本地缓存的 `electron-builder --win nsis --x64`（离线缓存 `ELECTRON_BUILDER_CACHE`），产出 `shell/dist/ARTEX-Endfield-Setup-<version>.exe` 与 `shell/dist/win-unpacked/ARTEX.exe`，并写出 `SHA256SUMS`；
+6. 打包后自动断言：包内后端二进制与刚编译的 `artex.exe` SHA256 一致、`resources/scopesentry` 不含 `.env`/`data`、`resources/artex` 不含 `config.json`/`jwt.key`。
+
+若 `shell/node_modules` 不存在，脚本会建立指向已有 `../build/shell/node_modules` 的目录 junction（同名 electron / electron-builder 版本）以便离线打包，也可自行 `npm install`。
+
+- 图标：`build.win.signAndEditExecutable=false`，应用 exe 图标/版本由 `tools/after-pack.js` 用 `rcedit-x64.exe` 写入（找不到 rcedit 会**直接报错中止**，不会静默留下默认 Electron 图标）；NSIS 安装包/卸载器图标由 `build/icon.ico` 提供。窗口图标在 `app.asar` 内的 `icon.ico`。
+- 安装包**不含** Ghidra / IDA（深度反编译由用户按需自备）；REA 运行时（`node.exe` + `rea-agents`）随 payload 分发；ScopeSentry compose 随包在 `resources/scopesentry`（`extraResources` 已配 `filter` 排除 `.env` 和 `data/`）。
+- `extraResources` 的 `from` 相对**项目目录**解析，脚本已在打包后断言关键文件存在与体积来源正确，无需再靠手工检查。
 
 ## 文件
 
@@ -44,7 +55,8 @@ npx electron-builder --win nsis --x64        # 产物：dist/ARTEX-Endfield-Setu
 | `preload.js` | 最小 IPC 桥：`shell.info / diagnose / openPath / retry / quit` |
 | `diagnose.html` | 启动失败诊断页（自包含，无外部资源） |
 | `splash.html` / `splash.css` / `splash.js` | 早期"独立开屏页"方案的遗留资源，当前流程未使用（保留备查） |
-| `tools/after-pack.js` | 打包后处理：用 rcedit 写入图标/版本信息 |
+| `tools/after-pack.js` | 打包后处理：用 rcedit 写入图标/版本信息（缺失则抛错） |
+| `tools/build-desktop.mjs` | 一键桌面构建编排（版本同步 + 前端 + 后端 + 干净 payload + NSIS 打包与防泄漏断言） |
 | `build/` | 图标作者源：`build/icon.ico` 用于 exe/NSIS，`icon-1024.png` 为大图预览；窗口图标为 `shell/icon.ico` |
 
 ## payload 里的 MSVC 运行库（打包前必须有）

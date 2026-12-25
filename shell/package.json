@@ -1,12 +1,13 @@
 {
   "name": "artex-endfield-shell",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "private": true,
   "description": "ARTEX desktop shell (Endfield theme): boot animation + native window + local stack supervision",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable",
+    "dist:win": "node tools/build-desktop.mjs"
   },
   "devDependencies": {
     "electron": "38.8.6",
@@ -68,7 +69,8 @@
       },
       {
         "from": "resources/scopesentry",
-        "to": "scopesentry"
+        "to": "scopesentry",
+        "filter": ["**/*", "!data/**", "!data/**/*", "!.env", "!**/*.log"]
       }
     ],
     "portable": {

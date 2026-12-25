@@ -58,6 +58,11 @@ Thumbs.db
 /shell/resources/scopesentry/data/
 /shell/resources/scopesentry/.env
 
+# 桌面打包生成目录（由 shell/tools/build-desktop.mjs 同步生成）
+/payload/
+/shell/dist/
+/shell/node_modules/
+
 # bench 基准测试相关（本地产物，不提交）
 /bench/
 /Dockerfile.bench
