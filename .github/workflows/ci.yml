@@ -59,9 +59,11 @@ jobs:
           ARTEX_CI_SHARD: ${{ matrix.shard }}
           ARTEX_CI_SHARDS: "4"
         run: |
-          set -uo pipefail
+          set +e
           mapfile -t pkgs < <(go list ./...)
           failed=()
+          summary="ci_failures.md"
+          : > "$summary"
           i=0
           for pkg in "${pkgs[@]}"; do
             if (( i % ARTEX_CI_SHARDS != ARTEX_CI_SHARD )); then
@@ -69,17 +71,33 @@ jobs:
               continue
             fi
             db="artex_ci_${ARTEX_CI_SHARD}_${i}"
-            export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5432/${db}?sslmode=disable"
+            export ARTEX_PG_DSN="postgres://artex@127.0.0.1:5432/${db}?sslmode=disable"
+            log_file="test_${ARTEX_CI_SHARD}_${i}.log"
             echo "=== [$pkg] (db=${db}) ==="
-            if go test -count=1 -timeout 12m "$pkg"; then
+            go test -count=1 -timeout 12m "$pkg" > "$log_file" 2>&1
+            rc=$?
+            cat "$log_file"
+            if (( rc == 0 )); then
               echo "PASS $pkg"
             else
-              echo "FAIL $pkg"
+              echo "FAIL $pkg (exit $rc)"
               failed+=("$pkg")
+              {
+                printf '## FAIL %s\n\n' "$pkg"
+                printf '```text\n'
+                grep -E -- "--- FAIL:|FAIL:|panic:" "$log_file" | head -n 30
+                printf '%s\n' "--- tail ---"
+                tail -n 25 "$log_file"
+                printf '```\n\n'
+              } >> "$summary"
+              first_fail=$(grep -m1 -E -- "--- FAIL:|FAIL:" "$log_file" | tr '\n' ' ' | cut -c1-300)
+              echo "::error title=Failed ${pkg}::${first_fail}"
             fi
             i=$((i + 1))
           done
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           if (( ${#failed[@]} > 0 )); then
+            echo "::error title=Backend shard failed::Failed packages: ${failed[*]}"
             printf 'Failed packages (%d): %s\n' "${#failed[@]}" "${failed[*]}" >&2
             exit 1
           fi
