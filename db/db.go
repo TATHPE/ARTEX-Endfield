@@ -288,6 +288,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedBundledREA(); err != nil {
 		return fmt.Errorf("seed bundled rea mcp: %w", err)
 	}
+	if err := d.seedBundledScopeSentry(); err != nil {
+		return fmt.Errorf("seed bundled scopesentry mcp: %w", err)
+	}
 	return nil
 }
 
@@ -325,6 +328,37 @@ ON CONFLICT (name) DO UPDATE
 	return nil
 }
 
+// seedBundledScopeSentry points the ScopeSentry data-source MCP row at the local
+// ScopeSentry MCP endpoint (http://127.0.0.1:8082/mcp) so a user only has to paste
+// their API key instead of typing the URL as well.
+//
+// It only fills an EMPTY url — a URL the user set is never overwritten — and it
+// never enables the row: enabling still requires a non-empty API key, so an
+// unreachable ScopeSentry never becomes a failing MCP row on startup.
+func (d *DB) seedBundledScopeSentry() error {
+	if _, err := d.Exec(`
+UPDATE mcp_servers SET url = $1
+WHERE name = 'ScopeSentry' AND (url IS NULL OR url = '')`, "http://127.0.0.1:8082/mcp"); err != nil {
+		return fmt.Errorf("seed scopesentry mcp url: %w", err)
+	}
+	return nil
+}
+
+// EnsureScopeSentrySkillVisibility binds the shipped `scopesentry` skill to the
+// recon agents the first time ScopeSentry is actually connected. Before that the
+// skill stays invisible: its `mcps: ScopeSentry` gate cannot unlock a single tool
+// while the data source has no API key. The binding is gated by a settings flag
+// so a later manual toggle-off in 系统 → Skill is never resurrected.
+func (d *DB) EnsureScopeSentrySkillVisibility() error {
+	if v, _, _ := d.GetSetting("scopesentry_skill_visibility_v1"); v == "done" {
+		return nil
+	}
+	if err := d.EnsureSkillVisibilityForAgents("scopesentry", []string{"worker", "pentest"}); err != nil {
+		return err
+	}
+	return d.SetSetting("scopesentry_skill_visibility_v1", "done")
+}
+
 // seedDefaultAssetInterceptRules inserts the built-in asset blocklist (fuzzy
 // domain matches for government / education sites) once on first startup. Gated
 // by a settings flag so a user's later disable/delete is never resurrected on
@@ -358,9 +392,10 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // agent keys that should see it by default. The skill FILES themselves live on the
 // filesystem (SkillDir, loaded by norma at runtime); DB only carries this visibility
 // binding. Skills omitted here (e.g. playwright-cli, scopesentry) ship invisible by
-// default — the user turns them on per-agent when needed. scopesentry additionally
-// declares `mcps: ScopeSentry`, which only takes effect once it's made visible and
-// that MCP is enabled/configured.
+// default — the user turns them on per-agent when needed. scopesentry is omitted
+// here too: it turns visible automatically the first time ScopeSentry is actually
+// connected (see EnsureScopeSentrySkillVisibility), because before that its
+// `mcps: ScopeSentry` gate cannot unlock a single tool.
 var builtinSkillVisibility = map[string][]string{
 	"api-recon": {"auto", "pentest", "worker"},
 	// reverse-engineer-anything declares `mcps: rea`: binding it to worker is what
@@ -373,13 +408,8 @@ var builtinSkillVisibility = map[string][]string{
 // never resurrected on restart — matches the browser-MCP / intercept-rule seed policy.
 func (d *DB) seedBuiltinSkillVisibility() error {
 	for skillName, agentKeys := range builtinSkillVisibility {
-		for _, key := range agentKeys {
-			if _, err := d.Exec(`
-INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
-SELECT id, $2, true FROM agents WHERE key=$1
-ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
-				return fmt.Errorf("skill %s → agent %s: %w", skillName, key, err)
-			}
+		if err := d.EnsureSkillVisibilityForAgents(skillName, agentKeys); err != nil {
+			return err
 		}
 	}
 	return nil

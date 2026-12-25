@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -157,6 +158,13 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		_ = s.discoverAndCacheMCP(ctx, m)
 		cancel()
+		// ScopeSentry is connected for the first time → make the shipped
+		// `scopesentry` skill visible to the recon agents so its MCP tools become
+		// reachable (still skill-gated). Best-effort: a failure here must not
+		// break the datasource save.
+		if err := pg.EnsureScopeSentrySkillVisibility(); err != nil {
+			log.Printf("[sync/scopesentry] bind scopesentry skill visibility: %v", err)
+		}
 	}
 	writeJSON(w, 200, map[string]any{"id": id, "enabled": m.Enabled})
 }

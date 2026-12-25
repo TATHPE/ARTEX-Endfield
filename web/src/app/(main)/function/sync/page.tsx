@@ -159,11 +159,17 @@ function DataSourceCard({
           <>
             {!status.configured && (
               <p className="text-amber-600 text-sm dark:text-amber-500">
-                数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。
+                数据源已创建但未配置，请填写 API Key 后启用（MCP 地址默认指向本机 ScopeSentry，可按实际部署修改）。
               </p>
             )}
             {status.configured && !status.enabled && (
               <p className="text-amber-600 text-sm dark:text-amber-500">数据源已配置但未启用，保存后将自动启用。</p>
+            )}
+            {status.configured && status.enabled && !status.reachable && (
+              <p className="text-destructive text-sm dark:text-red-400">
+                已启用但连不上 ScopeSentry（{status.url}）。请确认服务已启动（本机：docker compose
+                -f single-host-deployment.yml up -d），或核对地址与 API Key。
+              </p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">

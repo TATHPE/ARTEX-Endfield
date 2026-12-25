@@ -1010,6 +1010,21 @@ ON CONFLICT (agent_id,skill_name) DO UPDATE SET enabled=true`, agentID, skillNam
 	return err
 }
 
+// EnsureSkillVisibilityForAgents binds a skill to the given built-in agent keys,
+// insert-if-absent so a user's later toggle-off is never resurrected on restart.
+// Shared by the built-in skill seed and by the ScopeSentry connect flow.
+func (d *DB) EnsureSkillVisibilityForAgents(skillName string, agentKeys []string) error {
+	for _, key := range agentKeys {
+		if _, err := d.Exec(`
+INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
+SELECT id, $2, true FROM agents WHERE key=$1
+ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
+			return fmt.Errorf("skill %s → agent %s: %w", skillName, key, err)
+		}
+	}
+	return nil
+}
+
 // DeleteSkillVisibility removes all visibility rows for a skill (called on skill delete).
 func (d *DB) DeleteSkillVisibility(skillName string) error {
 	_, err := d.Exec(`DELETE FROM agent_skill_visibility WHERE skill_name=$1`, skillName)

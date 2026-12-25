@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **ScopeSentry 整合开箱化**：MCP 行 `ScopeSentry` 的地址默认预填 `http://127.0.0.1:8082/mcp`（仅在地址为空时生效，不覆盖用户已填的值，也不自动启用）；接上 ScopeSentry 后自动把 `scopesentry` 技能对 worker / pentest 打开（一次性，之后手动关闭不会被重新打开）；资产同步页在"已启用但不可达"时给出可操作提示。
+
+### Fixed
+
+- **随包 `scopesentry` 技能 frontmatter 损坏**：原文件写成 `## name: scopesentry-mcp`、frontmatter 未闭合、且缺 `mcps:` 声明，导致该技能无法被解析，也拿不到 ScopeSentry 的 17 个 MCP 工具。现修为 `name: scopesentry` + `mcps: ScopeSentry`，并把准备章节从 Cursor 用法改成本 ARTEX 内流程。
+
 ### Changed
 
 - **逆向分析页不再预置分析目标**：原先内置的「只读、单文件、不执行、不联网、不利用」模板已移除，改为**由使用者自己填写**；未填写时「创建分析任务」按钮禁用并提示「请填写分析目标」。应用不强制任何模板或约束，任务的 `goal` 即使用者原文。
