@@ -162,8 +162,11 @@ for (const f of ['start.bat', 'config.example.json', 'artex-llm.env.example', 's
   if (fs.existsSync(fromRoot)) fs.copyFileSync(fromRoot, path.join(artDst, f));
   else if (fs.existsSync(fromPayload)) fs.copyFileSync(fromPayload, path.join(artDst, f));
 }
-if (fs.existsSync(path.join(artSrc, 'screenshots'))) {
-  fs.cpSync(path.join(artSrc, 'screenshots'), path.join(artDst, 'screenshots'), { recursive: true });
+const shotsSrc = fs.existsSync(path.join(repoRoot, 'screenshots'))
+  ? path.join(repoRoot, 'screenshots')
+  : path.join(artSrc, 'screenshots');
+if (fs.existsSync(shotsSrc)) {
+  fs.cpSync(shotsSrc, path.join(artDst, 'screenshots'), { recursive: true });
 }
 mustExist(path.join(repoRoot, 'skills'), 'repo skills directory');
 fs.cpSync(path.join(repoRoot, 'skills'), path.join(artDst, 'skills'), { recursive: true });

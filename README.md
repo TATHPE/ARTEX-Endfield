@@ -1,15 +1,14 @@
 <div align="center">
 
-# ARTEX
+# ARTEX · Endfield 终末地主题版
 
-AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arknights: Endfield）主题版 fork**
+AI 自主渗透测试系统（Go 后端 + Next.js 前端 + Electron 桌面壳）· 集成 **REA 逆向分析** 与 **ScopeSentry 资产测绘**
 
-
-🌐 **在线 Demo**： [https://artex-demo.vercel.app/](https://artex-demo.vercel.app/)
+**[下载最新版 Releases](https://github.com/TATHPE/ARTEX-Endfield/releases/latest)** · Windows x64 安装包 `ARTEX-Endfield-Setup-*.exe`
 
 </div>
 
-本仓库为独立维护的 [RuoJi6/ARTEX](https://github.com/RuoJi6/ARTEX)，保留 https://github.com/Autumn-27/ARTEX 的原始提交历史与 AGPL-3.0 许可证。程序发布包从本仓库 Releases 下载，Docker 镜像 [ruoji6/artex](https://hub.docker.com/r/ruoji6/artex) 由本仓库 GitHub Actions 构建并发布。
+本仓库是 [RuoJi6/ARTEX](https://github.com/RuoJi6/ARTEX) / [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) 的独立维护 fork（[`TATHPE/ARTEX-Endfield`](https://github.com/TATHPE/ARTEX-Endfield)），保留上游提交历史与 AGPL-3.0 许可证。Windows 桌面用户直接从本仓库 [Releases](https://github.com/TATHPE/ARTEX-Endfield/releases/latest) 下载 **NSIS 桌面安装包**（内置便携 PostgreSQL、Node + REA 运行时与 ScopeSentry compose，开箱即用），也可从源码自行构建。
 
 ---
 
@@ -52,6 +51,32 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 
 ---
 
+> ## 🛰 本 fork 的第三个整合：ScopeSentry 资产测绘与使用入口（v2.2.3 增强）
+>
+> [ScopeSentry](https://github.com/Autumn-27/ScopeSentry)（ASM 资产测绘，擅长广度盘点）与 ARTEX（AI 编排，擅长深度验证与利用探索）互补。
+> 本 fork 已把 ScopeSentry 接进 ARTEX 的 **MCP 工具、技能门控与资产模型**，入口位于侧栏「**功能 → 资产同步**」页。
+>
+> | 能力 | 说明 |
+> | --- | --- |
+> | **常驻使用入口卡** | 页面顶部显示本机 ScopeSentry 运行状态与 MCP 连接状态，固定提供「**打开 ScopeSentry 控制台**」按钮（在系统浏览器打开 `http://127.0.0.1:8082` 原生网页） |
+> | **一键连接已有实例** | 本机 `127.0.0.1:8082` 已运行 ScopeSentry 但未连接时，点「**一键连接已有 ScopeSentry**」（`POST /api/sync/scopesentry/connect`）自动建 API Key、启用 MCP 并绑定技能，**不重建容器、不动数据**；支持填管理员密码或直接粘贴 API Key |
+> | **无实例时一键部署** | 仅当本机未检测到 ScopeSentry 在跑时才展示「一键部署」：随包 compose 首次随机生成 `.env` 口令 → 自动建 Key 写回 → 发现 17 工具（避免向已有实例用户误显示部署按钮） |
+> | **资产同步与归并** | 按项目 / 任务维度同步子域、IP、服务、App 入库；自动按公司范围归并并写入 `scopesentry:<项目名>` 来源标记，支持多级子域项目目标，单类型 5000 条保护上限 |
+> | **AI 直接调用** | 连接后 `scopesentry` 技能自动对 `worker` / `pentest` 打开（技能门控），在对话 / 任务里即可让 AI 调用 17 个 ScopeSentry MCP 工具 |
+>
+> **合规前提**：ScopeSentry 资产测绘同样**只用于自有资产或获得明确授权的目标**。
+
+---
+
+> ## 🔧 v2.2.3 同步与工程质量改进
+>
+> - **资产同步三处真数据缺陷修复**：服务图标哈希改读 `faviconmmh3`（此前同步后恒为空）、合并服务副作用产生的空 `record_type` 重复子域行、修复二级/多级子域项目目标的公司范围归并；
+> - **性能与计数口径**：子域 IP 绑定按唯一 IP 批量写入（5000 同 IP 场景实测约 58s → 约 29s）；前端 toast 与结果计数改为「本次处理的不同条目（含更新合并）」分项展示，不再误报净入库数；
+> - **一键可复现桌面打包**：新增 `shell/tools/build-desktop.mjs`（版本号统一取 `web/package.json`、干净 payload 组装与防泄漏断言）；
+> - **CI 与测试隔离**：上线 `.github/workflows/ci.yml`（后端每包独立数据库、前端 `tsc` 与静态构建），历史遗留坏单测清零。
+
+---
+
 > ## 🛠 本 fork 的维护修复（v2.2.2 起）
 >
 > | 修复 | 说明 |
@@ -77,11 +102,15 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 | :---: | :---: |
 | ![仪表盘](screenshots/endfield-dashboard.png) | ![登录页](screenshots/endfield-login.png) |
 
-| 逆向分析（新增页 · REA MCP 接入 · 结论 / 证据文件 / REA 工具调用三视图） | 分析引擎状态（Ghidra / IDA / Hopper 就绪度与缺失原因） |
+| 逆向分析（REA MCP 接入 · 分析目标手动填写 · 结论 / 证据文件 / REA 工具调用三视图） | 分析引擎状态（Ghidra / IDA / Hopper 就绪度与缺失原因） |
 | :---: | :---: |
 | ![逆向分析](screenshots/reverse-analysis.png) | ![分析引擎状态](screenshots/reverse-engine-status.png) |
 
-| 应用图标（三角徽标 · ARTEX · 16/24/32/48/64/128/256） |
+| ScopeSentry 使用入口与资产同步（打开网页控制台 / 一键连接已有实例 / 项目与任务维度同步） |
+| :---: |
+| ![ScopeSentry](screenshots/scope-sentry.png) |
+
+| 应用图标（方案① 倒三角徽标 + 主黄字带 · full / small 分档 · 16–256px） |
 | :---: |
 | ![应用图标](screenshots/endfield-icon.png) |
 
@@ -137,13 +166,14 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 
 ## 资产同步（ScopeSentry）
 
-支持从 [ScopeSentry](https://github.com/Autumn-27/ScopeSentry) 直接同步资产数据，免去重复收集：
+支持从 [ScopeSentry](https://github.com/Autumn-27/ScopeSentry) 直接同步资产数据，也能在 ARTEX 里一键跳到 ScopeSentry 原生网页使用：
 
-- **接上通道**：在「**资产同步**」页的「数据源状态」卡里，MCP 地址**已预填** `http://127.0.0.1:8082/mcp`（指向本机 ScopeSentry），**只需粘贴 API Key**（ScopeSentry 网页 → API Key 页创建，形如 `ssk_...`）；地址与密钥都非空才会启用。接上后 ARTEX 会**自动把 `scopesentry` 技能对 worker / pentest 打开**，17 个 MCP 工具随之可用（仍受技能门控约束）。
-- **一键部署（Windows 安装版）**：安装包内已带 ScopeSentry 的 compose（`resources/scopesentry/`）。数据源不可用时，资产同步页会给出「**一键部署 ScopeSentry**」按钮：检查 Docker → 首次部署随机生成 `.env`（Mongo/Redis 口令不随包、不进仓库）→ 拉起容器 → 等就绪 → 自动建 API Key 并写回数据源 → 发现 17 个工具。若当前进程连不上 Docker 守护进程（Docker Desktop 的引擎管道对令牌敏感，常见报 `permission denied`），页面会直接给出**可复制的 compose 命令**。
-  ⚠️ **扫描节点（`scopesentry-scan`）仍需 Docker 镜像**（2.7 GB 的 Linux 工具链）：安装包自带的是**资产库 + API + MCP**，扫描能力要另备。
-- 按**项目**或**任务**维度选择要同步的目标与资产类型（域名 / 子域 / IP / 端口 / 站点 / 端点…）；
-- 一键导入并按公司资产范围归并，直接进入 ARTEX 的资产图供 agent 探索使用。
+- **使用入口（页顶常驻卡）**：侧栏「**功能 → 资产同步**」页顶部的「使用入口」卡同时展示「本机服务状态」和「MCP 连接状态」，右侧固定提供「**打开 ScopeSentry 控制台**」——在系统浏览器直接打开 `http://127.0.0.1:8082` 的 ScopeSentry 原生网页（项目、扫描任务、插件、资产查询全在网页里操作）。
+- **一键连接已有实例**：本机 `127.0.0.1:8082` 已有 ScopeSentry 运行但 ARTEX 未连接时，卡上会给出「**一键连接已有 ScopeSentry**」按钮（后端 `POST /api/sync/scopesentry/connect`）：自动读取容器内初始口令文件（找不到时回退容器日志）登录并创建 API Key、写回启用并发现 **17 个工具**、自动把 `scopesentry` 技能绑给 `worker` / `pentest`；若你改过初始密码，可在旁边输入框填管理员密码再点，或直接在下方的「数据源状态」卡粘贴 API Key 保存（Key 形如 `ssk_...`）。**连接已有实例全程不跑 `docker compose up`，不重建也不覆盖你的容器与数据**。
+- **无实例时一键部署（Windows 安装版）**：只有本机**未检测到** ScopeSentry 在跑时，页面才显示「一键部署」卡（随包 `resources/scopesentry/` compose：检查 Docker → 首次随机生成 `.env` 口令 → 拉起容器 → 自动建 Key 并启用）。若进程令牌连不上 Docker 守护管道，页面会给出可复制的 compose 命令。
+  ⚠️ ScopeSentry 扫描插件与扫描节点（`scopesentry-scan`）需要 Docker 环境；安装包自带的是 compose 部署描述与 ARTEX 侧的接入通道。
+- **同步与归并**：按**项目**或**任务**维度勾选资产类型（子域名 / 服务 / App 等）同步入库；按公司范围自动归并（含多级子域目标）并写入 `scopesentry:<项目名>` 来源标记，单类型上限 5000 条（达到上限会明确提示截断）。
+- **给 AI 使用**：连接后可在「对话」或「任务」中直接让 agent 使用 ScopeSentry（例如“查一下 ScopeSentry 里 xx 项目的资产”），`worker` / `pentest` 加载 `scopesentry` 技能后即可调用其 17 个 MCP 工具。
 
 ---
 
@@ -151,11 +181,23 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 
 > 依赖数据库 **PostgreSQL**；探索需配置 **LLM**（`ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`，也可在 UI 里配）。
 
-### 方式一：一键安装脚本（推荐）
+### 方式一：Windows 桌面安装包（本 fork 推荐 · NSIS）
+
+到本仓库 [**Releases**](https://github.com/TATHPE/ARTEX-Endfield/releases/latest) 下载 `ARTEX-Endfield-Setup-<版本>.exe`：
+
+1. 双击安装（支持自定义安装目录；建议路径**纯英文 / ASCII**，壳启动预检对非 ASCII 路径会提示）；
+2. 桌面生成快捷方式，双击启动 `ARTEX.exe`：壳自动拉起随包便携 PostgreSQL（无需自备数据库）与后端，首开动画后进入界面；
+3. 首次进入 `/setup` 设置管理员密码，再到「系统 → LLM」配置模型 API Key 即可开始任务；
+4. **内置能力**：Node + REA 运行时随包离线可用（「功能 → 逆向分析」；Ghidra / IDA 按需自装）；ScopeSentry 本机已有实例可直接「一键连接」，没有可用「一键部署」（需本机 Docker）。
+
+> 本 fork 开发者一条命令打 Windows 安装包（版本号只改 `web/package.json`）：
+> `node shell/tools/build-desktop.mjs`（产物在 `shell/dist/`）。
+
+### 方式二：一键安装脚本（Linux / macOS）
 
 ```bash
-git clone https://github.com/RuoJi6/ARTEX.git
-cd ARTEX
+git clone https://github.com/TATHPE/ARTEX-Endfield.git
+cd ARTEX-Endfield
 ./install.sh
 ```
 
@@ -164,13 +206,15 @@ cd ARTEX
 - **① 全部 Docker**：填一个 Postgres 密码（可回车随机）→ 自动写 `.env` → `docker compose up -d`。
 - **② 本地运行**：选数据库（连已有 / 用 Docker 起一个）→ 生成 `config.json` → `go` 编译内嵌单二进制 → 启动。
 
+> 注意：仓库默认 compose 里的 `ARTEX_IMAGE` 为 `ruoji6/artex`（上游通用镜像，不含本 fork 的 Electron 桌面壳与随包 REA 运行时）。Windows 桌面用户建议直接用方式一的 NSIS 安装包。
+
 装好后打开 **http://localhost:8787**（首次进入 `/setup` 设置管理员密码）。
 
-### 方式二：Docker Compose（手动）
+### 方式三：Docker Compose（手动）
 
 ```bash
-git clone https://github.com/RuoJi6/ARTEX.git
-cd ARTEX
+git clone https://github.com/TATHPE/ARTEX-Endfield.git
+cd ARTEX-Endfield
 cp .env.example .env          # 填 POSTGRES_PASSWORD、可选 ANTHROPIC_API_KEY
 docker compose up -d          # 拉取 ruoji6/artex 镜像 + postgres
 # → http://localhost:8787
@@ -185,9 +229,9 @@ docker compose up -d          # 拉取 ruoji6/artex 镜像 + postgres
 `/message?sessionId=...` 接收 JSON-RPC 请求；配置时将 URL 填为 `/sse`，请求头按
 `Authorization=Bearer <token>` 填写。
 
-### 方式三：下载预编译二进制（Releases）
+### 方式四：下载预编译二进制（Releases）
 
-到本仓库的 [Releases](https://github.com/RuoJi6/ARTEX/releases) 下载对应平台的 zip，解压后得到 `artex` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `config.example.json`。Linux ARM64（包括 ARM64 Kali）选择 `linux-arm64`，x86_64 选择 `linux-amd64`：
+到本仓库的 [Releases](https://github.com/TATHPE/ARTEX-Endfield/releases) 下载对应平台的 zip（Windows 桌面完整体验请优先用方式一 `Setup-*.exe`；此 zip 为独立后端包），解压后得到 `artex` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `config.example.json`。Linux ARM64（包括 ARM64 Kali）选择 `linux-arm64`，x86_64 选择 `linux-amd64`：
 
 ```bash
 cp config.example.json config.json   # 填好 database 连接
@@ -197,7 +241,7 @@ cp config.example.json config.json   # 填好 database 连接
 > 请用 `start.sh` / `start.bat` 启动，而不是直接跑 `./artex`。它是个守护脚本：程序退出后按退出码决定是否重新拉起，**页面上的[一键更新](#方式一页面一键更新推荐)靠它完成换装**。直接运行 `./artex` 时更新完就不会被拉起了。
 > 后台常驻：`nohup ./start.sh >artex.log 2>&1 &`。
 
-### 方式四：从源码编译单二进制
+### 方式五：从源码编译单二进制
 
 ```bash
 # 1) 前端静态导出
@@ -209,7 +253,7 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 ./start.sh
 ```
 
-### 方式五：构建跨平台 Release 压缩包
+### 方式六：构建跨平台 Release 压缩包
 
 `build.sh` 会先构建并嵌入前端，再使用 Go linker 去除调试信息，并将发布文件压缩为 zip。Release 模式默认生成 Linux amd64/arm64、macOS amd64/arm64 和 Windows amd64 的 zip 包：
 
@@ -235,7 +279,7 @@ ARTEX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
 
 在 **系统配置** 页（侧边栏「系统配置」→ `/system/settings`）的**版本与更新**卡片里，可以直接检查并安装新版本，无需登录服务器。
 
-本仓库构建的程序固定从 `RuoJi6/ARTEX` 的最新正式 GitHub Release 检查更新，跳过草稿和预发布版本。旧版官方程序仍指向原作者仓库，因此首次切换必须手动安装本仓库构建的程序；以后发布更高的三段式版本即可通过页面升级。仅推送 main 或 Git 标签但未发布 Release，不会产生可在线安装的新版本。
+本仓库构建的程序固定从 `TATHPE/ARTEX-Endfield` 的最新正式 GitHub Release 检查更新（`selfupdate/github.go` 中的 `Repo` 常量），跳过草稿和预发布版本，匹配 `artex-<版本>-windows-amd64.zip` 与 `SHA256SUMS` 校验。旧版官方程序仍指向原作者仓库，因此首次切换必须手动安装本仓库构建的程序；以后发布更高的三段式版本即可通过页面升级。仅推送 main 或 Git 标签但未发布 Release，不会产生可在线安装的新版本。
 
 点「更新」后：下载当前平台的发布包 → 比对 Release 的 `SHA256SUMS` → 用 `-h` 冒烟测试新二进制 → 暂存为 `artex.new` → 程序退出，由 `start.sh` / `start.bat` 重新拉起并完成换装。页面会自动等到新版本上线后刷新。
 
