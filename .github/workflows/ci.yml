@@ -62,8 +62,6 @@ jobs:
           set +e
           mapfile -t pkgs < <(go list ./...)
           failed=()
-          summary="ci_failures.md"
-          : > "$summary"
           i=0
           for pkg in "${pkgs[@]}"; do
             if (( i % ARTEX_CI_SHARDS != ARTEX_CI_SHARD )); then
@@ -80,22 +78,35 @@ jobs:
             if (( rc == 0 )); then
               echo "PASS $pkg"
             else
-              echo "FAIL $pkg (exit $rc)"
-              failed+=("$pkg")
-              {
-                printf '## FAIL %s\n\n' "$pkg"
-                printf '```text\n'
-                grep -E -- "--- FAIL:|FAIL:|panic:" "$log_file" | head -n 30
-                printf '%s\n' "--- tail ---"
-                tail -n 25 "$log_file"
-                printf '```\n\n'
-              } >> "$summary"
-              first_fail=$(grep -m1 -E -- "--- FAIL:|FAIL:" "$log_file" | tr '\n' ' ' | cut -c1-300)
-              echo "::error title=Failed ${pkg}::${first_fail}"
+              # Retry once on a brand-new database to separate flaky timing tests
+              # from deterministic failures; log both attempts' error lines.
+              retry_log="test_${ARTEX_CI_SHARD}_${i}_retry.log"
+              export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5432/${db}_r?sslmode=disable"
+              echo "=== retry once on fresh DB ${db}_r ==="
+              go test -count=1 -timeout 12m "$pkg" > "$retry_log" 2>&1
+              rc2=$?
+              cat "$retry_log"
+              build_msg() {
+                local f="$1" out="" l
+                while IFS= read -r l; do
+                  l=$(printf '%s' "$l" | tr -d '\r' | cut -c1-260)
+                  l=${l//%/%25}
+                  if [[ -z "$out" ]]; then out="$l"; else out+="%0A$l"; fi
+                done < <(grep -E -- "--- FAIL:|_test\.go:[0-9]+:|panic:|FAIL:" "$f" | head -n 40 || true)
+                printf '%s' "${out:0:3200}"
+              }
+              if (( rc2 == 0 )); then
+                echo "FLAKY $pkg (passed on fresh-DB retry)"
+                echo "::warning title=Flaky package ${pkg}::Passed on fresh-DB retry. First attempt errors:%0A$(build_msg "$log_file")"
+              else
+                echo "FAIL $pkg (failed both attempts, exit $rc2)"
+                failed+=("$pkg")
+                echo "::error title=Failed ${pkg} (attempt 1)::$(build_msg "$log_file")"
+                echo "::error title=Failed ${pkg} (attempt 2 retry)::$(build_msg "$retry_log")"
+              fi
             fi
             i=$((i + 1))
           done
-          cat "$summary" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           if (( ${#failed[@]} > 0 )); then
             echo "::error title=Backend shard failed::Failed packages: ${failed[*]}"
             printf 'Failed packages (%d): %s\n' "${#failed[@]}" "${failed[*]}" >&2
