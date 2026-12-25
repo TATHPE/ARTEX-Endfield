@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -303,7 +304,14 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cl.Close()
 
+	// Count distinct source items successfully processed per type (updates of
+	// already-existing rows still count as processed); "ip" is counted when the
+	// deduplicated IP links are flushed below.
 	synced := map[string]int{"subdomain": 0, "app": 0, "service": 0, "ip": 0}
+	seen := map[string]map[string]bool{"subdomain": {}, "service": {}, "app": {}}
+	// Accumulate IP -> set of bound domains in memory so a shared IP is upserted
+	// once per run instead of opening a transaction per subdomain occurrence.
+	ipLinks := map[string]map[string]bool{}
 	var companies []string
 	var warnings, errs []string
 	madeCompany := false
@@ -349,11 +357,31 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 				warnings = append(warnings, fmt.Sprintf("%s(%s) 达到 %d 条上限，已截断", at, target, syncMaxPerType))
 			}
 			for _, raw := range items {
-				if e := s.ssIngest(as, at, raw, synced); e != "" {
+				if e := s.ssIngest(as, at, raw, synced, seen[at], ipLinks); e != "" {
 					errs = append(errs, e)
 				}
 			}
 		}
+	}
+
+	// Flush unique IP links once per IP with merged bound domains (sorted for
+	// deterministic lock ordering).
+	ips := make([]string, 0, len(ipLinks))
+	for ip := range ipLinks {
+		ips = append(ips, ip)
+	}
+	sort.Strings(ips)
+	for _, ip := range ips {
+		domains := make([]string, 0, len(ipLinks[ip]))
+		for d := range ipLinks[ip] {
+			domains = append(domains, d)
+		}
+		sort.Strings(domains)
+		if _, err := as.UpsertIP(db.UpsertIPReq{IP: ip, BoundDomains: domains}); err != nil {
+			errs = append(errs, fmt.Sprintf("ip %s 关联失败: %v", ip, err))
+			continue
+		}
+		synced["ip"]++
 	}
 
 	// Rebuild company attribution so freshly-synced assets attach to their company
@@ -443,8 +471,10 @@ type ssServiceItem struct {
 }
 
 // ssIngest maps one ScopeSentry asset JSON to the ARTEX asset store and upserts it.
-// Returns a non-empty error string on failure. synced is incremented per kind.
-func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessage, synced map[string]int) string {
+// Returns a non-empty error string on failure. synced counts distinct source items
+// per type using seen; subdomain IP bindings are collected into ipLinks for a
+// single batched UpsertIP per unique IP after all targets finish.
+func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessage, synced map[string]int, seen map[string]bool, ipLinks map[string]map[string]bool) string {
 	switch assetType {
 	case "subdomain":
 		var it struct {
@@ -462,12 +492,18 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 		if _, err := as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: it.Host, RecordType: it.Type, RecordValue: it.Value}); err != nil {
 			return "subdomain " + it.Host + ": " + err.Error()
 		}
-		synced["subdomain"]++
+		key := strings.ToLower(it.Host)
+		if !seen[key] {
+			seen[key] = true
+			synced["subdomain"]++
+		}
 		for _, ip := range it.IP {
+			ip = strings.TrimSpace(ip)
 			if ip != "" {
-				if _, err := as.UpsertIP(db.UpsertIPReq{IP: ip, BoundDomains: []string{it.Host}}); err == nil {
-					synced["ip"]++
+				if ipLinks[ip] == nil {
+					ipLinks[ip] = map[string]bool{}
 				}
+				ipLinks[ip][it.Host] = true
 			}
 		}
 	case "app":
@@ -486,7 +522,10 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 		if _, err := as.UpsertApp(db.UpsertAppReq{Name: it.Name, Category: it.Category, Description: it.Description, ICP: it.ICP}); err != nil {
 			return "app " + it.Name + ": " + err.Error()
 		}
-		synced["app"]++
+		if !seen[it.Name] {
+			seen[it.Name] = true
+			synced["app"]++
+		}
 	case "service":
 		var it ssServiceItem
 		if err := json.Unmarshal(raw, &it); err != nil {
@@ -502,6 +541,11 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			}); err != nil {
 				return "service " + it.URL + ": " + err.Error()
 			}
+			key := "http:" + strings.ToLower(it.URL)
+			if !seen[key] {
+				seen[key] = true
+				synced["service"]++
+			}
 		} else {
 			port, _ := strconv.Atoi(it.Port)
 			if _, err := as.UpsertOtherService(db.UpsertOtherServiceReq{
@@ -509,8 +553,12 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			}); err != nil {
 				return "service " + it.IP + ":" + it.Port + ": " + err.Error()
 			}
+			key := fmt.Sprintf("other:%s|%s|%d|%s", it.Domain, it.IP, port, strings.ToLower(it.Service))
+			if !seen[key] {
+				seen[key] = true
+				synced["service"]++
+			}
 		}
-		synced["service"]++
 	}
 	return ""
 }

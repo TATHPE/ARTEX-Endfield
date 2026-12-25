@@ -407,8 +407,10 @@ function SyncWorkbench() {
         create_company: dimension === "project" ? createCompany : false,
       });
       setResult(r);
-      const total = Object.values(r.synced ?? {}).reduce((a, b) => a + b, 0);
-      toast.success(`同步完成，共入库 ${total} 条资产`);
+      const s = r.synced ?? {};
+      toast.success(
+        `同步完成（含更新合并）：子域 ${s.subdomain ?? 0}、服务 ${s.service ?? 0}、App ${s.app ?? 0}，关联 IP ${s.ip ?? 0}`,
+      );
     } catch (e) {
       toast.error(`同步失败：${(e as Error).message}`);
     } finally {
@@ -582,7 +584,7 @@ function SyncWorkbench() {
 
 function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>> }) {
   const synced = result.synced ?? {};
-  const labels: Record<string, string> = { subdomain: "子域名", service: "服务", app: "App", ip: "IP" };
+  const labels: Record<string, string> = { subdomain: "子域名", service: "服务", app: "App", ip: "关联 IP" };
   return (
     <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap gap-3">
@@ -592,6 +594,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
           </Badge>
         ))}
       </div>
+      <p className="text-muted-foreground text-xs">计数为本次处理的不同条目（已存在的资产按合并更新计入，非净新增行数）。</p>
       {result.companies && result.companies.length > 0 && (
         <p className="text-muted-foreground">新建/更新企业：{result.companies.join("、")}</p>
       )}
