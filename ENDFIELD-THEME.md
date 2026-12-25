@@ -17,6 +17,7 @@
 | `web/src/lib/preferences/theme.ts` | 由 `npm run generate:presets` 生成的 Endfield 预设条目（**别手改**） |
 | `web/src/app/globals.css`、`web/src/app/layout.tsx`、`web/src/app/(main)/layout.tsx`、`(auth)/login/page.tsx`、`(auth)/setup/page.tsx` | 引入上面两个覆盖层与皮肤；登录/首次设密成功后打「播一次加载页」的标记 |
 | `web/src/components/penguin-backdrop.tsx` + `web/src/app/(main)/_components/sidebar/layout-controls.tsx` | **v2.2.2 起**：右下角企鹅水印可在 **设置 →「界面」** 隐藏。`config.json` 的 `ui.hide_penguin` 只是部署默认值，用户切换后写库（`GET/PUT /api/ui-config`）；隐藏时只移除企鹅本体，`body::before/::after` 与侧栏透明的两条常驻规则必须保留（否则扫描线/颗粒会回来） |
+| `shell/build/icon*.png` + `shell/icon.ico` + `shell/build/icon.ico` | **2026-11-25 起**：应用图标**重绘**（方案①）—— 纯 SVG 矢量源（零字体依赖）、主黄 `#F4ED17` 字带作唯一高饱和识别点、新增 **small / mono** 两个独立档位（小尺寸不再糊成一个灰三角）。`build/icon.ico` 打进 exe/NSIS，`shell/icon.ico` 作窗口图标。**矢量源在本机 `assets/icon-redesign/`，不随仓库发布**（仓库只提交位图产物） |
 
 上游另外三套主题预设（`brutalist` / `soft-pop` / `tangerine`）**保留可用**。
 

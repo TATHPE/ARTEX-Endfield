@@ -27,6 +27,8 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 >
 > 身份标识：**开屏动画**用「项目 Logo × 三角徽标（终末地 / ENDFIELD INDUSTRIES）」；**加载页与桌面图标**用同一三角徽标、文字为 **ARTEX**。
 >
+> **桌面图标已于 2026-11-25 重绘**：改为纯 SVG 矢量源（零字体依赖）、主黄 `#F4ED17` 字带作唯一高饱和识别点，并新增 **small / mono** 两个独立档位（小尺寸不再糊成一个灰三角）。仓库内只提交位图产物（`shell/build/icon*.png`、`shell/icon.ico`），矢量源在本机 `assets/icon-redesign/`。
+>
 > 📄 **完整说明（改动清单、构建步骤、运行方式、密钥与口令处理约定、与上游同步方法）见 [`ENDFIELD-THEME.md`](ENDFIELD-THEME.md)。**
 
 ---
@@ -34,7 +36,7 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 > ## 🧪 本 fork 的第二个改动：REA 逆向分析整合（v2.2.1 起）
 >
 > 把 [REA](https://github.com/morluto/rea)（`rea-agents`：面向二进制 / APK / 固件 / JS 的 MCP server + CLI）接入为 ARTEX 的 **MCP 工具服务器**，
-> 新增侧栏页 **「功能 → 逆向分析」**：样本上传（或填本机路径）→ 一键建**只读**分析任务 → 结果分「结论 / 证据文件 / REA 工具调用」三视图；
+> 新增侧栏页 **「功能 → 逆向分析」**：样本上传（或填本机路径）→ **填写分析目标**（由使用者自己写，应用不预置模板）→ 建分析任务 → 结果分「结论 / 证据文件 / REA 工具调用」三视图；
 > 页面上还有 **「分析引擎（REA provider）」状态卡**，直接显示 Ghidra / IDA / Hopper 的就绪度与缺失原因。
 >
 > | 改动 | 位置 |
@@ -137,7 +139,9 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）· **终末地（Arkn
 
 支持从 [ScopeSentry](https://github.com/Autumn-27/ScopeSentry) 直接同步资产数据，免去重复收集：
 
-- 在「**资产同步**」页填 ScopeSentry 的地址与 API Key，接入数据源；
+- **接上通道**：在「**资产同步**」页的「数据源状态」卡里，MCP 地址**已预填** `http://127.0.0.1:8082/mcp`（指向本机 ScopeSentry），**只需粘贴 API Key**（ScopeSentry 网页 → API Key 页创建，形如 `ssk_...`）；地址与密钥都非空才会启用。接上后 ARTEX 会**自动把 `scopesentry` 技能对 worker / pentest 打开**，17 个 MCP 工具随之可用（仍受技能门控约束）。
+- **一键部署（Windows 安装版）**：安装包内已带 ScopeSentry 的 compose（`resources/scopesentry/`）。数据源不可用时，资产同步页会给出「**一键部署 ScopeSentry**」按钮：检查 Docker → 首次部署随机生成 `.env`（Mongo/Redis 口令不随包、不进仓库）→ 拉起容器 → 等就绪 → 自动建 API Key 并写回数据源 → 发现 17 个工具。若当前进程连不上 Docker 守护进程（Docker Desktop 的引擎管道对令牌敏感，常见报 `permission denied`），页面会直接给出**可复制的 compose 命令**。
+  ⚠️ **扫描节点（`scopesentry-scan`）仍需 Docker 镜像**（2.7 GB 的 Linux 工具链）：安装包自带的是**资产库 + API + MCP**，扫描能力要另备。
 - 按**项目**或**任务**维度选择要同步的目标与资产类型（域名 / 子域 / IP / 端口 / 站点 / 端点…）；
 - 一键导入并按公司资产范围归并，直接进入 ARTEX 的资产图供 agent 探索使用。
 
