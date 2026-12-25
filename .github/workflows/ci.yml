@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  push:
+    branches: [main, endfield-theme]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: go test (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: artex
+          POSTGRES_PASSWORD: artex
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U artex -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go build ./...
+        run: go build ./...
+
+      # B3 isolation: run packages sequentially within each shard and give every
+      # package its own freshly created database (db.Open auto-creates the target
+      # database via ensureDatabase). Multiple matrix shards run on separate
+      # GitHub-hosted runners, each with its own Postgres service container.
+      - name: go test packages (isolated DB per package)
+        env:
+          ARTEX_CI_SHARD: ${{ matrix.shard }}
+          ARTEX_CI_SHARDS: "4"
+        run: |
+          set -uo pipefail
+          mapfile -t pkgs < <(go list ./...)
+          failed=()
+          i=0
+          for pkg in "${pkgs[@]}"; do
+            if (( i % ARTEX_CI_SHARDS != ARTEX_CI_SHARD )); then
+              i=$((i + 1))
+              continue
+            fi
+            db="artex_ci_${ARTEX_CI_SHARD}_${i}"
+            export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5432/${db}?sslmode=disable"
+            echo "=== [$pkg] (db=${db}) ==="
+            if go test -count=1 -timeout 12m "$pkg"; then
+              echo "PASS $pkg"
+            else
+              echo "FAIL $pkg"
+              failed+=("$pkg")
+            fi
+            i=$((i + 1))
+          done
+          if (( ${#failed[@]} > 0 )); then
+            printf 'Failed packages (%d): %s\n' "${#failed[@]}" "${failed[*]}" >&2
+            exit 1
+          fi
+
+  frontend:
+    name: web typecheck and static build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+
+      # B4 note: full-repo `npm run check` (biome check .) currently fails on
+      # pre-existing repository lint/format debt (266 errors across 154 files).
+      # Keep CI gating on typecheck + production static build (same build as release.yml)
+      # until that debt is cleaned up.
+      - name: TypeScript check
+        working-directory: web
+        run: ./node_modules/.bin/tsc --noEmit
+
+      - name: Static production build
+        working-directory: web
+        run: npm run build:static
