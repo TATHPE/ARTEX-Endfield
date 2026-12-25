@@ -135,6 +135,19 @@ func applyStaticSed(content string, subs []staticSedSubstitution) (string, bool)
 	return content, true
 }
 
+// isCanonicalSystemBinary checks that name resolves via a standard system path
+// (/bin or /usr/bin, not a PATH-shadowed location) to a native binary. The path
+// check runs before EvalSymlinks so symlinked system binaries (for example
+// /usr/bin/cat -> uutils coreutils) are accepted while shadowed wrappers fail.
+func isCanonicalSystemBinary(name, base string) bool {
+	executable, err := exec.LookPath(name)
+	if err != nil || (executable != "/bin/"+base && executable != "/usr/bin/"+base) {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(executable)
+	return err == nil && nativeInterpreterFile(resolved)
+}
+
 func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target string, generated map[string]scriptReference) (string, string, bool) {
 	if len(args) != 3 {
 		return "", "", false
@@ -143,12 +156,7 @@ func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target st
 	if !known || (name != "sed" && name != "/bin/sed" && name != "/usr/bin/sed") {
 		return "", "", false
 	}
-	executable, err := exec.LookPath(name)
-	if err != nil {
-		return "", "", false
-	}
-	executable, err = filepath.EvalSymlinks(executable)
-	if err != nil || (executable != "/bin/sed" && executable != "/usr/bin/sed") || !nativeInterpreterFile(executable) {
+	if !isCanonicalSystemBinary(name, "sed") {
 		return "", "", false
 	}
 	program, known := staticWord(args[1])
@@ -306,13 +314,7 @@ func staticSedPrefixKnown(tree *syntax.File, target *syntax.Stmt, remaining *int
 					safe = false
 				}
 			case "cat", "mkdir", "chmod", "sed":
-				executable, err := exec.LookPath(name)
-				if err != nil {
-					safe = false
-					break
-				}
-				executable, err = filepath.EvalSymlinks(executable)
-				if err != nil || (executable != "/bin/"+base && executable != "/usr/bin/"+base) || !nativeInterpreterFile(executable) {
+				if !isCanonicalSystemBinary(name, base) {
 					safe = false
 					break
 				}

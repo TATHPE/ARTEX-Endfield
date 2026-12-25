@@ -26,6 +26,7 @@ jobs:
 
     services:
       postgres:
+        # Map to host port 5433 to avoid the runner's preinstalled Postgres on 127.0.0.1:5432.
         image: postgres:16
         env:
           POSTGRES_USER: artex
@@ -52,16 +53,15 @@ jobs:
 
       # B3 isolation: run packages sequentially within each shard and give every
       # package its own freshly created database (db.Open auto-creates the target
-      # database via ensureDatabase). Multiple matrix shards run on separate
-      # GitHub-hosted runners, each with its own Postgres service container.
+      # database via ensureDatabase). Matrix shards run on separate runners,
+      # each with its own Postgres service container.
       - name: go test packages (isolated DB per package)
         env:
           ARTEX_CI_SHARD: ${{ matrix.shard }}
           ARTEX_CI_SHARDS: "4"
         run: |
-          set +e
+          set -uo pipefail
           mapfile -t pkgs < <(go list ./...)
-          echo "::notice title=sed/cat resolution on runner::sed=$(command -v sed)->$(readlink -f "$(command -v sed)") cat=$(command -v cat)->$(readlink -f "$(command -v cat)")"
           failed=()
           i=0
           for pkg in "${pkgs[@]}"; do
@@ -73,38 +73,16 @@ jobs:
             export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5433/${db}?sslmode=disable"
             log_file="test_${ARTEX_CI_SHARD}_${i}.log"
             echo "=== [$pkg] (db=${db}) ==="
-            go test -count=1 -timeout 12m "$pkg" > "$log_file" 2>&1
-            rc=$?
-            cat "$log_file"
-            if (( rc == 0 )); then
+            if go test -count=1 -timeout 12m "$pkg" > "$log_file" 2>&1; then
+              cat "$log_file"
               echo "PASS $pkg"
             else
-              # Retry once on a brand-new database to separate flaky timing tests
-              # from deterministic failures; log both attempts' error lines.
-              retry_log="test_${ARTEX_CI_SHARD}_${i}_retry.log"
-              export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5433/${db}_r?sslmode=disable"
-              echo "=== retry once on fresh DB ${db}_r ==="
-              go test -count=1 -timeout 12m "$pkg" > "$retry_log" 2>&1
-              rc2=$?
-              cat "$retry_log"
-              build_msg() {
-                local f="$1" out="" l
-                while IFS= read -r l; do
-                  l=$(printf '%s' "$l" | tr -d '\r' | cut -c1-1200)
-                  l=${l//%/%25}
-                  if [[ -z "$out" ]]; then out="$l"; else out+="%0A$l"; fi
-                done < <(grep -E -- "--- FAIL:|_test\.go:[0-9]+:|panic:|FAIL:" "$f" | head -n 40 || true)
-                printf '%s' "${out:0:7500}"
-              }
-              if (( rc2 == 0 )); then
-                echo "FLAKY $pkg (passed on fresh-DB retry)"
-                echo "::warning title=Flaky package ${pkg}::Passed on fresh-DB retry. First attempt errors:%0A$(build_msg "$log_file")"
-              else
-                echo "FAIL $pkg (failed both attempts, exit $rc2)"
-                failed+=("$pkg")
-                echo "::error title=Failed ${pkg} (attempt 1)::$(build_msg "$log_file")"
-                echo "::error title=Failed ${pkg} (attempt 2 retry)::$(build_msg "$retry_log")"
-              fi
+              rc=$?
+              cat "$log_file"
+              echo "FAIL $pkg (exit $rc)"
+              failed+=("$pkg")
+              first_fail=$(grep -m1 -E -- "--- FAIL:|FAIL:|panic:" "$log_file" | tr -d '\r' | cut -c1-240 || true)
+              echo "::error title=Failed ${pkg}::${first_fail}"
             fi
             i=$((i + 1))
           done

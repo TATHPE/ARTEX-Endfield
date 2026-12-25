@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -80,6 +81,36 @@ func TestStaticSedRejectsOpaqueOrUnsafeLayouts(t *testing.T) {
 		}
 	}
 }
+func TestCanonicalSystemBinaryCheck(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("canonical /bin and /usr/bin paths are Linux-specific")
+	}
+	if !isCanonicalSystemBinary("sed", "sed") {
+		if p, err := exec.LookPath("sed"); err != nil || (p == "/bin/sed" || p == "/usr/bin/sed") {
+			t.Fatal("sed at canonical system path should pass")
+		}
+	}
+	for _, bad := range []string{"cat", "sh"} {
+		if isCanonicalSystemBinary("nonexistent-artex-bin", bad) {
+			t.Fatal("missing binary passed")
+		}
+	}
+	// Non-canonical / PATH-shadowed paths must be rejected even if target is native.
+	tmp := t.TempDir()
+	fake := filepath.Join(tmp, "cat")
+	real, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, fake); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tmp+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if isCanonicalSystemBinary("cat", "cat") {
+		t.Fatal("PATH-shadowed symlink outside /bin and /usr/bin accepted")
+	}
+}
+
 func TestStaticSedGeneratedInputAndBounds(t *testing.T) {
 	dir := t.TempDir()
 	in := reviewCommandForTest(t, dir, "cat > old.sh <<'SH'\necho old\nSH\nsed 's/old/new/' old.sh > new.sh; bash new.sh")
