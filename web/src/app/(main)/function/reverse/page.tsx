@@ -172,16 +172,7 @@ function providerTone(code: string): string {
 // 非 ASCII 检测：不用正则（Biome 的 noControlCharactersInRegex 会拦），直接看码点。
 const hasNonAscii = (s: string) => [...s].some((ch) => ch.charCodeAt(0) > 127);
 
-const DEFAULT_GOAL = (sample: string) =>
-  [
-    `Statically analyze the self-authored sample at ${sample}.`,
-    "Work plan:",
-    "(1) first load the skill 'reverse-engineer-anything' so the REA MCP tools become available;",
-    "(2) then use REA MCP tools (names start with mcp__rea__) to establish file identity (size and SHA256), format and architecture, PE sections and imports, notable strings, and the structure of the sample's own functions;",
-    "(3) write the conclusions into this task's facts and evidence with concrete file offsets or verbatim strings as proof, and register at least one finding with report_finding.",
-    "Constraints: read-only static analysis of that single sample only. Do not execute it, do not touch the network, do not modify or delete it, no exploitation.",
-    "Explicitly report which REA tools you called, which ones failed, and whether each failure was caused by a missing external provider (for example Ghidra or IDA).",
-  ].join(" ");
+// 分析目标由使用者自己填写：这里不再内置任何预填模板。
 
 export default function ReversePage() {
   // ---- REA MCP 状态 ----
@@ -196,7 +187,6 @@ export default function ReversePage() {
   // ---- 样本与任务 ----
   const [samplePath, setSamplePath] = React.useState("");
   const [goal, setGoal] = React.useState("");
-  const [goalEdited, setGoalEdited] = React.useState(false);
   const [file, setFile] = React.useState<File | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
@@ -340,7 +330,6 @@ export default function ReversePage() {
 
   const updateGoalFromSample = (path: string) => {
     setSamplePath(path);
-    if (!goalEdited) setGoal(DEFAULT_GOAL(path));
   };
 
   const onPickFile = async (picked: File | null) => {
@@ -366,11 +355,15 @@ export default function ReversePage() {
       toast.error("请先选择样本或填写样本路径");
       return;
     }
+    if (!goal.trim()) {
+      toast.error("请填写分析目标");
+      return;
+    }
     setCreating(true);
     try {
       const created = await api.createTask({
-        description: "REA smoke test: read-only static analysis (self-authored sample)",
-        goal: goal.trim() || DEFAULT_GOAL(samplePath.trim()),
+        description: "REA 逆向分析（使用者自定义目标）",
+        goal: goal.trim(),
       });
       toast.success(`分析任务已创建：#${created.id}`);
       setSelectedId(created.id);
@@ -586,31 +579,18 @@ export default function ReversePage() {
 
           <Textarea
             value={goal}
-            onChange={(e) => {
-              setGoal(e.target.value);
-              setGoalEdited(true);
-            }}
+            onChange={(e) => setGoal(e.target.value)}
             rows={6}
             className="font-mono text-xs"
-            placeholder="分析目标（只读、单文件、不执行、不联网、不利用）"
+            placeholder="分析目标（写清你想让 REA 做什么）"
           />
 
           <div className="flex items-center gap-2">
-            <Button disabled={creating || !samplePath.trim()} onClick={submit}>
+            <Button disabled={creating || !samplePath.trim() || !goal.trim()} onClick={submit}>
               {creating ? <Loader2Icon className="animate-spin" /> : <PlayIcon />}
               创建分析任务
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setGoalEdited(false);
-                setGoal(DEFAULT_GOAL(samplePath.trim()));
-              }}
-            >
-              重置目标模板
-            </Button>
-            <span className="text-muted-foreground text-xs">会消耗 LLM 额度；样本仅做只读静态分析</span>
+            <span className="text-muted-foreground text-xs">会消耗 LLM 额度</span>
           </div>
         </CardContent>
       </Card>
