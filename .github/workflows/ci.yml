@@ -32,7 +32,7 @@ jobs:
           POSTGRES_PASSWORD: artex
           POSTGRES_DB: postgres
         ports:
-          - 5432:5432
+          - 5433:5432
         options: >-
           --health-cmd "pg_isready -U artex -d postgres"
           --health-interval 10s
@@ -61,6 +61,7 @@ jobs:
         run: |
           set +e
           mapfile -t pkgs < <(go list ./...)
+          echo "::notice title=sed/cat resolution on runner::sed=$(command -v sed)->$(readlink -f "$(command -v sed)") cat=$(command -v cat)->$(readlink -f "$(command -v cat)")"
           failed=()
           i=0
           for pkg in "${pkgs[@]}"; do
@@ -69,7 +70,7 @@ jobs:
               continue
             fi
             db="artex_ci_${ARTEX_CI_SHARD}_${i}"
-            export ARTEX_PG_DSN="postgres://artex@127.0.0.1:5432/${db}?sslmode=disable"
+            export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5433/${db}?sslmode=disable"
             log_file="test_${ARTEX_CI_SHARD}_${i}.log"
             echo "=== [$pkg] (db=${db}) ==="
             go test -count=1 -timeout 12m "$pkg" > "$log_file" 2>&1
@@ -81,7 +82,7 @@ jobs:
               # Retry once on a brand-new database to separate flaky timing tests
               # from deterministic failures; log both attempts' error lines.
               retry_log="test_${ARTEX_CI_SHARD}_${i}_retry.log"
-              export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5432/${db}_r?sslmode=disable"
+              export ARTEX_PG_DSN="postgres://artex:artex@127.0.0.1:5433/${db}_r?sslmode=disable"
               echo "=== retry once on fresh DB ${db}_r ==="
               go test -count=1 -timeout 12m "$pkg" > "$retry_log" 2>&1
               rc2=$?
@@ -89,11 +90,11 @@ jobs:
               build_msg() {
                 local f="$1" out="" l
                 while IFS= read -r l; do
-                  l=$(printf '%s' "$l" | tr -d '\r' | cut -c1-260)
+                  l=$(printf '%s' "$l" | tr -d '\r' | cut -c1-1200)
                   l=${l//%/%25}
                   if [[ -z "$out" ]]; then out="$l"; else out+="%0A$l"; fi
                 done < <(grep -E -- "--- FAIL:|_test\.go:[0-9]+:|panic:|FAIL:" "$f" | head -n 40 || true)
-                printf '%s' "${out:0:3200}"
+                printf '%s' "${out:0:7500}"
               }
               if (( rc2 == 0 )); then
                 echo "FLAKY $pkg (passed on fresh-DB retry)"
