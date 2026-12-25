@@ -45,7 +45,7 @@ npx electron-builder --win nsis --x64        # 产物：dist/ARTEX-Endfield-Setu
 | `diagnose.html` | 启动失败诊断页（自包含，无外部资源） |
 | `splash.html` / `splash.css` / `splash.js` | 早期"独立开屏页"方案的遗留资源，当前流程未使用（保留备查） |
 | `tools/after-pack.js` | 打包后处理：用 rcedit 写入图标/版本信息 |
-| `build/` | 图标源文件（`icon.ico` 会打进 app.asar） |
+| `build/` | 图标作者源：`build/icon.ico` 用于 exe/NSIS，`icon-1024.png` 为大图预览；窗口图标为 `shell/icon.ico` |
 
 ## payload 里的 MSVC 运行库（打包前必须有）
 
