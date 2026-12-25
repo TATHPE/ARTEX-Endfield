@@ -1025,11 +1025,11 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 	}
 
 	stamp := time.Now().UnixNano()
-	root := fmt.Sprintf("sc%d.invalid", stamp)           // in-scope root domain (task)
-	srcRoot := fmt.Sprintf("src%d.invalid", stamp)       // in-scope via source task
-	out := fmt.Sprintf("out%d.invalid", stamp)           // out of every scope
-	marker := fmt.Sprintf("mk%d", stamp)                 // bare-text token present in all rows
-	foreignTask := stamp + 777                           // asset produced by an unrelated task
+	root := fmt.Sprintf("sc%d.invalid", stamp)     // in-scope root domain (task)
+	srcRoot := fmt.Sprintf("src%d.invalid", stamp) // in-scope via source task
+	out := fmt.Sprintf("out%d.invalid", stamp)     // out of every scope
+	marker := fmt.Sprintf("mk%d", stamp)           // bare-text token present in all rows
+	foreignTask := stamp + 777                     // asset produced by an unrelated task
 
 	// Scope: task owns root; source task owns srcRoot; task owns an IP /24.
 	for _, sc := range []struct {
@@ -1057,7 +1057,7 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 		{"subdomain", "api." + root, root, "", "", "", marker},                        // under task root
 		{"service", "www." + root, root, "https://www." + root + "/", "", "", marker}, // service under task root
 		{"endpoint", "www." + root, root, "https://www." + root + "/a?" + marker + "=1", "GET", "", ""},
-		{"subdomain", "dev." + srcRoot, srcRoot, "", "", "", marker}, // under source-task root
+		{"subdomain", "dev." + srcRoot, srcRoot, "", "", "", marker},                                      // under source-task root
 		{"endpoint", "198.51.100.9", "198.51.100.9", "http://198.51.100.9:8080/" + marker, "GET", "", ""}, // IP-literal host, ip col empty
 		{"subdomain", "x." + out, out, "", "", "", marker},                                                // out of scope
 	}
@@ -1122,5 +1122,72 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 	}
 	if !sawOut {
 		t.Fatalf("taskID<=0 should fall back to global and include out-of-scope asset %d", outIDs[0])
+	}
+}
+
+func TestUpsertSubdomainHostDedupAcrossRecordTypes(t *testing.T) {
+	d, av2, _ := testSetup(t)
+	defer d.Close()
+
+	suffix := fmt.Sprintf("subdedup%d.invalid", time.Now().UnixNano())
+	defer d.Exec("DELETE FROM assets WHERE domain LIKE '%." + suffix + "' OR domain = '" + suffix + "'")
+	defer d.Exec(`DELETE FROM assets WHERE type='ip' AND ip IN ('198.51.100.71', '198.51.100.72')`)
+
+	subCount := func(domain string) int {
+		var n int
+		if err := d.QueryRow(`SELECT count(*) FROM assets WHERE type='subdomain' AND domain=$1`, domain).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Order 1: DNS record first, then HTTP + SSH service side effects.
+	d1 := "dnsfirst." + suffix
+	if _, err := av2.UpsertSubdomain(UpsertSubdomainReq{Domain: d1, RecordType: "A", RecordValue: []string{"198.51.100.71"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{URL: "http://" + d1 + "/login", IP: "198.51.100.71", Technologies: []string{"nginx"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := av2.UpsertOtherService(UpsertOtherServiceReq{Domain: d1, IP: "198.51.100.71", Port: 22, ServiceName: "ssh"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := subCount(d1); n != 1 {
+		t.Fatalf("dns-first: expected 1 subdomain row for %s, got %d", d1, n)
+	}
+	var rt string
+	if err := d.QueryRow(`SELECT COALESCE(record_type,'') FROM assets WHERE type='subdomain' AND domain=$1`, d1).Scan(&rt); err != nil {
+		t.Fatal(err)
+	}
+	if rt != "A" {
+		t.Fatalf("dns-first: expected record_type A preserved, got %q", rt)
+	}
+
+	// Order 2: service side effect first (empty record_type), then DNS upsert.
+	d2 := "svcfirst." + suffix
+	if _, err := av2.UpsertOtherService(UpsertOtherServiceReq{Domain: d2, IP: "198.51.100.72", Port: 443, ServiceName: "https"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := subCount(d2); n != 1 {
+		t.Fatalf("svc-first pre-check: expected 1 subdomain row for %s, got %d", d2, n)
+	}
+	if _, err := av2.UpsertSubdomain(UpsertSubdomainReq{Domain: d2, RecordType: "A", RecordValue: []string{"198.51.100.72"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := subCount(d2); n != 1 {
+		t.Fatalf("svc-first: expected merge into existing row for %s (count=1), got %d", d2, n)
+	}
+	var recValue string
+	if err := d.QueryRow(`SELECT COALESCE(array_to_string(record_value, ','), '') FROM assets WHERE type='subdomain' AND domain=$1`, d2).Scan(&recValue); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(recValue, "198.51.100.72") {
+		t.Fatalf("svc-first: expected merged record_value to contain IP, got %q", recValue)
+	}
+	if _, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{URL: "https://" + d2 + "/", IP: "198.51.100.72"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := subCount(d2); n != 1 {
+		t.Fatalf("repeat service upsert: expected 1 subdomain row, got %d", n)
 	}
 }

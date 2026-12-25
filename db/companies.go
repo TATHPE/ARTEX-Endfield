@@ -513,15 +513,21 @@ WHERE company_source = 'scope'`); err != nil {
 		return "", err
 	}
 
-	// Domain-based attribution (root_domain exact match).
+	// Domain-based attribution: registrable root_domain or exact/suffix host match
+	// (so scopes narrower than the registrable root, e.g. dev.example.com, match).
 	if _, err := tx.Exec(`
 WITH matched AS (
     SELECT DISTINCT ON (a.id) a.id AS asset_id, cs.company_id
     FROM assets a
-    JOIN company_scope cs ON cs.kind = 'domain' AND a.root_domain = cs.domain
+    JOIN company_scope cs ON cs.kind = 'domain'
+      AND (
+        a.root_domain = cs.domain
+        OR a.domain = cs.domain
+        OR (a.domain IS NOT NULL AND right(a.domain, length(cs.domain) + 1) = '.' || cs.domain)
+      )
     WHERE a.company_id IS NULL
       AND a.type IN ('root_domain','subdomain','service','endpoint')
-      AND a.root_domain IS NOT NULL
+      AND (a.root_domain IS NOT NULL OR a.domain IS NOT NULL)
     ORDER BY a.id, length(cs.domain) DESC, cs.company_id
 )
 UPDATE assets a

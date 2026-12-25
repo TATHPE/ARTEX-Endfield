@@ -525,6 +525,43 @@ func (s *AssetStore) UpsertSubdomain(req UpsertSubdomainReq) (id int64, err erro
 	recordType := req.RecordType
 	recordValueArr := marshalStringArray(req.RecordValue)
 
+	// Merge into an existing row for the same host before inserting: service
+	// upserts call linkHostAssets with an empty RecordType and must not spawn a
+	// separate empty-record_type row next to the typed DNS row (or vice versa).
+	var existingID int64
+	lookupErr := s.tx.QueryRow(`
+SELECT id FROM assets
+WHERE type = 'subdomain' AND domain = $1
+  AND ($2 = '' OR record_type = $2 OR COALESCE(record_type, '') = '')
+ORDER BY CASE WHEN ($2 <> '' AND record_type = $2) OR ($2 = '' AND COALESCE(record_type, '') = '') THEN 0 ELSE 1 END, id
+LIMIT 1`, domain, recordType).Scan(&existingID)
+	if lookupErr == nil {
+		err = s.tx.QueryRow(`
+UPDATE assets SET
+    record_type  = CASE WHEN COALESCE(assets.record_type, '') = '' AND $2 <> '' THEN $2 ELSE assets.record_type END,
+    record_value = (SELECT ARRAY(SELECT DISTINCT unnest(assets.record_value || $3::text[]))),
+    ip           = COALESCE($4, assets.ip),
+    c_segment    = COALESCE($5::cidr, assets.c_segment),
+    icp          = COALESCE($6, assets.icp),
+    company_id   = CASE
+        WHEN assets.company_source = 'explicit' AND assets.company_id IS NOT NULL THEN assets.company_id
+        ELSE COALESCE($7::bigint, assets.company_id)
+    END,
+    company_source = CASE
+        WHEN assets.company_source = 'explicit' AND assets.company_id IS NOT NULL THEN 'explicit'
+        WHEN $7::bigint IS NOT NULL THEN 'scope'
+        ELSE assets.company_source
+    END,
+    task_ids     = (SELECT ARRAY(SELECT DISTINCT unnest(assets.task_ids || $8::bigint[]))),
+    last_seen    = now()
+WHERE id = $1
+RETURNING id`, existingID, recordType, recordValueArr, ipVal, csegVal, icpVal, companyID, taskIDs).Scan(&id)
+		return id, err
+	}
+	if lookupErr != sql.ErrNoRows {
+		return 0, lookupErr
+	}
+
 	err = s.tx.QueryRow(`
 INSERT INTO assets(type, domain, root_domain, record_type, record_value, ip, c_segment, icp, company_id, company_source, task_ids)
 VALUES ('subdomain', $1, $2, $3, $4::text[], $5, $6::cidr, $7, $8, 'scope', $9::bigint[])

@@ -458,3 +458,85 @@ func TestListCompanies(t *testing.T) {
 		t.Error("ListCompanies: created company not found")
 	}
 }
+
+func TestRecomputeAttributionSubdomainDomainScope(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v)", err)
+	}
+	defer d.Close()
+	cs := d.Companies()
+	as := d.Assets()
+
+	root := fmt.Sprintf("attrsub%d.invalid", time.Now().UnixNano())
+	narrowScope := "dev." + root
+
+	cBroad, _, err := cs.UpsertCompany("AttrScopeBroad-"+root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupCompany(d, cBroad)
+
+	cNarrow, _, err := cs.UpsertCompany("AttrScopeNarrow-"+root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupCompany(d, cNarrow)
+
+	defer d.Exec("UPDATE assets SET company_id=NULL WHERE domain LIKE '%." + root + "' OR domain = '" + root + "'")
+	defer d.Exec("DELETE FROM assets WHERE domain LIKE '%." + root + "' OR domain = '" + root + "'")
+
+	// Seed assets BEFORE adding scope, plus service hosts to exercise host suffix matching.
+	if _, err := as.UpsertSubdomain(UpsertSubdomainReq{Domain: "api." + narrowScope, RecordType: "A", RecordValue: []string{"198.51.100.81"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := as.UpsertSubdomain(UpsertSubdomainReq{Domain: "other." + root, RecordType: "A", RecordValue: []string{"198.51.100.82"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := as.UpsertSubdomain(UpsertSubdomainReq{Domain: "evil" + root, RecordType: "A", RecordValue: []string{"198.51.100.83"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := as.UpsertHTTPService(UpsertHTTPServiceReq{URL: "http://api." + narrowScope + "/v1", IP: "198.51.100.81"}); err != nil {
+		t.Fatal(err)
+	}
+
+	cs.AddScope(cBroad, []string{root}, "test")
+	cs.AddScope(cNarrow, []string{narrowScope}, "test")
+	if err := cs.RecomputeAttribution(); err != nil {
+		t.Fatal(err)
+	}
+
+	companyOf := func(domain string, isService bool) *int64 {
+		var cid *int64
+		q := `SELECT company_id FROM assets WHERE type='subdomain' AND domain=$1 LIMIT 1`
+		if isService {
+			q = `SELECT company_id FROM assets WHERE type='service' AND domain=$1 AND service_type='http' LIMIT 1`
+		}
+		if err := d.QueryRow(q, domain).Scan(&cid); err != nil {
+			t.Fatal(err)
+		}
+		return cid
+	}
+
+	if cid := companyOf("api."+narrowScope, false); cid == nil || *cid != cNarrow {
+		t.Errorf("narrow scope: expected subdomain attributed to %d, got %v", cNarrow, cid)
+	}
+	if cid := companyOf("api."+narrowScope, true); cid == nil || *cid != cNarrow {
+		t.Errorf("narrow scope: expected HTTP service attributed to %d, got %v", cNarrow, cid)
+	}
+	if cid := companyOf("other."+root, false); cid == nil || *cid != cBroad {
+		t.Errorf("broad scope: expected subdomain attributed to %d, got %v", cBroad, cid)
+	}
+	if cid := companyOf("evil"+root, false); cid != nil {
+		t.Errorf("boundary check: lookalike domain must not be attributed, got %v", *cid)
+	}
+
+	// Also ensure linkHostAssets did not duplicate api subdomain rows.
+	var subN int
+	if err := d.QueryRow(`SELECT count(*) FROM assets WHERE type='subdomain' AND domain=$1`, "api."+narrowScope).Scan(&subN); err != nil {
+		t.Fatal(err)
+	}
+	if subN != 1 {
+		t.Errorf("expected 1 subdomain row for api host, got %d", subN)
+	}
+}

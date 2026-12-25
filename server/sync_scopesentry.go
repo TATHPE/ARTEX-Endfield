@@ -427,6 +427,21 @@ func (s *Server) ssPageAll(ctx context.Context, cl *mcphttp.Client, ssType strin
 	return items, truncated, nil
 }
 
+// ssServiceItem is ScopeSentry's asset payload for asset_type="asset".
+// FaviconMMH3 comes from "faviconmmh3"; ScopeSentry's "icon" field is icon content,
+// not the mmh3 hash (and is not projected by list_assets).
+type ssServiceItem struct {
+	Domain      string   `json:"domain"`
+	IP          string   `json:"ip"`
+	Port        string   `json:"port"`
+	Service     string   `json:"service"`
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Status      *int     `json:"status"`
+	Products    []string `json:"products"`
+	FaviconMMH3 string   `json:"faviconmmh3"`
+}
+
 // ssIngest maps one ScopeSentry asset JSON to the ARTEX asset store and upserts it.
 // Returns a non-empty error string on failure. synced is incremented per kind.
 func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessage, synced map[string]int) string {
@@ -473,17 +488,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 		}
 		synced["app"]++
 	case "service":
-		var it struct {
-			Domain   string   `json:"domain"`
-			IP       string   `json:"ip"`
-			Port     string   `json:"port"`
-			Service  string   `json:"service"`
-			URL      string   `json:"url"`
-			Title    string   `json:"title"`
-			Status   *int     `json:"status"`
-			Products []string `json:"products"`
-			Icon     string   `json:"icon"`
-		}
+		var it ssServiceItem
 		if err := json.Unmarshal(raw, &it); err != nil {
 			return "service 解析失败: " + err.Error()
 		}
@@ -493,7 +498,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			}
 			if _, err := as.UpsertHTTPService(db.UpsertHTTPServiceReq{
 				URL: it.URL, Technologies: it.Products, StatusCode: it.Status,
-				PageTitle: it.Title, FaviconMMH3: it.Icon, IP: it.IP,
+				PageTitle: it.Title, FaviconMMH3: it.FaviconMMH3, IP: it.IP,
 			}); err != nil {
 				return "service " + it.URL + ": " + err.Error()
 			}

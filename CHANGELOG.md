@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- **ScopeSentry 资产同步三处映射与归并缺陷**（真数据端到端实测定位）：① 服务图标哈希改读 ScopeSentry 实际返回的 `faviconmmh3`（原读恒为空的 `icon`，导致同步后 `favicon_mmh3` 全空）；② 修复同主机同时有 DNS 子域与服务时多出空 `record_type` 重复子域行的问题（`UpsertSubdomain` 在服务 `linkHostAssets` 副作用传入空类型时合并进已有行，反向顺序也回填类型，双顺序均保证单条记录）；③ 公司域名范围归并除 `root_domain` 精确匹配外增加精确域名后缀边界匹配，ScopeSentry 项目目标为二级/多级子域（如 `dev.example.com`）时 `create_company` 建出的公司也能正确收到其子域与服务资产（更长域名优先、显式指定归属优先）。
 - **随包 `scopesentry` 技能 frontmatter 损坏**：原文件写成 `## name: scopesentry-mcp`、frontmatter 未闭合、且缺 `mcps:` 声明，导致该技能无法被解析，也拿不到 ScopeSentry 的 17 个 MCP 工具。现修为 `name: scopesentry` + `mcps: ScopeSentry`，并把准备章节从 Cursor 用法改成本 ARTEX 内流程。
 
 ### Changed
