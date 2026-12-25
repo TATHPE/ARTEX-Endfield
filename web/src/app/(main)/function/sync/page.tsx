@@ -25,6 +25,20 @@ type SSStatus = {
   tools: string[];
 };
 
+type SSDeployStatus = {
+  state: string;
+  message: string;
+  log: string[];
+  compose_dir: string;
+  compose: boolean;
+  docker: boolean;
+  docker_binary: boolean;
+  daemon: boolean;
+  install_hint: string;
+  manual_command: string;
+  service_ready: boolean;
+};
+
 type Dimension = "project" | "task";
 
 const ASSET_TYPES: { key: string; label: string }[] = [
@@ -55,6 +69,8 @@ export default function AssetSyncPage() {
 function ScopeSentryPanel() {
   const [status, setStatus] = React.useState<SSStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = React.useState(true);
+  const [deploy, setDeploy] = React.useState<SSDeployStatus | null>(null);
+  const [deploying, setDeploying] = React.useState(false);
 
   const loadStatus = React.useCallback(() => {
     setLoadingStatus(true);
@@ -69,6 +85,38 @@ function ScopeSentryPanel() {
     loadStatus();
   }, [loadStatus]);
 
+  // 部署进度轮询（拉镜像可能要几分钟，所以部署是异步的）。
+  React.useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const d = await api.ssDeployStatus();
+        if (!stop) setDeploy(d);
+        if (d.state === "done") loadStatus();
+      } catch {
+        /* 轮询失败不打扰用户 */
+      }
+    };
+    void tick();
+    const timer = setInterval(tick, 2500);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [loadStatus]);
+
+  const startDeploy = async () => {
+    setDeploying(true);
+    try {
+      await api.ssDeploy();
+      toast.success("已开始部署 ScopeSentry（首次需下载镜像，请稍候）");
+    } catch (e) {
+      toast.error(`部署启动失败：${(e as Error).message}`);
+    } finally {
+      setDeploying(false);
+    }
+  };
+
   const ready = !!status && status.exists && status.configured && status.enabled;
 
   return (
@@ -77,13 +125,88 @@ function ScopeSentryPanel() {
       {ready ? (
         <SyncWorkbench />
       ) : (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            数据源就绪后即可选择项目 / 任务进行同步。
-          </CardContent>
-        </Card>
+        <>
+          <ScopeSentryDeployCard deploy={deploy} busy={deploying} onDeploy={startDeploy} />
+          <Card>
+            <CardContent className="py-8 text-center text-muted-foreground text-sm">
+              数据源就绪后即可选择项目 / 任务进行同步。
+            </CardContent>
+          </Card>
+        </>
       )}
     </div>
+  );
+}
+
+// ── 一键部署 ScopeSentry ──────────────────────────────────────────────────────
+function ScopeSentryDeployCard({
+  deploy,
+  busy,
+  onDeploy,
+}: {
+  deploy: SSDeployStatus | null;
+  busy: boolean;
+  onDeploy: () => void;
+}) {
+  if (!deploy) return null;
+  const running = deploy.state === "running";
+
+  if (!deploy.compose) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">部署 ScopeSentry</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p>当前安装包里没有 ScopeSentry 的部署包（{deploy.compose_dir}）。</p>
+          <p>可按文档手工部署：{deploy.install_hint}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="text-base">部署 ScopeSentry</CardTitle>
+        {running ? <Badge variant="secondary">部署中…</Badge> : null}
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!deploy.docker_binary ? (
+          <p className="text-amber-600 text-sm dark:text-amber-500">
+            未检测到 Docker。请先安装并启动 Docker Desktop，然后回到这里点「一键部署」。
+          </p>
+        ) : null}
+        {deploy.docker_binary && !deploy.daemon ? (
+          <div className="space-y-2">
+            <p className="text-amber-600 text-sm dark:text-amber-500">
+              检测到 Docker，但当前进程连不上 Docker 守护进程（权限或会话限制）。
+              请在终端执行下面的命令完成部署，再回到这里粘贴 API Key：
+            </p>
+            <pre className="overflow-auto rounded-md bg-muted p-2 font-mono text-xs">{deploy.manual_command}</pre>
+          </div>
+        ) : null}
+        {deploy.state === "done" ? (
+          <p className="text-emerald-600 text-sm dark:text-emerald-500">{deploy.message}</p>
+        ) : null}
+        {deploy.state === "failed" ? (
+          <p className="text-destructive text-sm dark:text-red-400">{deploy.message}</p>
+        ) : null}
+        <div className="flex items-center gap-2">
+          <Button onClick={onDeploy} disabled={busy || running || !deploy.docker}>
+            {running ? "部署中…" : "一键部署 ScopeSentry"}
+          </Button>
+          <span className="text-muted-foreground text-xs">
+            首次部署需下载镜像；口令随机生成并只存在本机，不会随安装包分发。
+          </span>
+        </div>
+        {deploy.log.length > 0 ? (
+          <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
+            {deploy.log.join("\n")}
+          </pre>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 

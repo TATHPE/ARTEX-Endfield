@@ -1218,6 +1218,21 @@ export const api = {
     ),
   ssDatasource: (body: { url?: string; api_key?: string }) =>
     post<{ id: number; enabled: boolean }>("/sync/scopesentry/datasource", body),
+  ssDeployStatus: () =>
+    get<{
+      state: string;
+      message: string;
+      log: string[];
+      compose_dir: string;
+      compose: boolean;
+      docker: boolean;
+      docker_binary: boolean;
+      daemon: boolean;
+      install_hint: string;
+      manual_command: string;
+      service_ready: boolean;
+    }>("/sync/scopesentry/deploy-status"),
+  ssDeploy: () => post<{ started: boolean }>("/sync/scopesentry/deploy", {}),
   ssProjects: (page = 1, size = 50, search = "") =>
     get<{ projects: SSProject[]; tag: Record<string, number> }>(
       `/sync/scopesentry/projects?page=${page}&size=${size}${search ? `&search=${encodeURIComponent(search)}` : ""}`,

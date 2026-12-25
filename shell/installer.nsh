@@ -35,6 +35,13 @@
     StrCpy $INSTDIR "$EXEDIR"
   dir_ok:
 
+  ; ---- 0.5) 先停 ScopeSentry 容器（如果用户用一键部署起过）
+  IfFileExists "$INSTDIR\resources\scopesentry\single-host-deployment.yml" 0 no_ss_stop
+  nsExec::ExecToLog 'cmd /c cd /d "$INSTDIR\resources\scopesentry" && docker compose -f single-host-deployment.yml -f docker-compose.override.yml down >NUL 2>&1'
+  Pop $0
+  DetailPrint "ARTEX: ScopeSentry containers stop rc=$0"
+no_ss_stop:
+
   ; ---- 1) 先停 PostgreSQL（否则 postgres.exe 会一直占着 5433）
   DetailPrint "ARTEX: stopping PostgreSQL before removal"
   IfFileExists "$INSTDIR\resources\pgdata\postmaster.pid" 0 pg_done
@@ -57,6 +64,11 @@ no_pg:
   Pop $0
   DetailPrint "ARTEX: artex data backup rc=$0"
 no_data:
+  IfFileExists "$INSTDIR\resources\scopesentry\data\*.*" 0 no_ss
+  nsExec::ExecToLog 'cmd /c xcopy /E /I /Y "$INSTDIR\resources\scopesentry\data" "$R0\scopesentry-data" >NUL'
+  Pop $0
+  DetailPrint "ARTEX: scopesentry data backup rc=$0"
+no_ss:
   DetailPrint "ARTEX: user data kept at $R0"
 
   ; ---- 3) 自己删目录（模板的删除依赖会被重置的 $INSTDIR，不可靠）

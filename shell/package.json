@@ -65,6 +65,10 @@
       {
         "from": "../payload/rea/node_modules",
         "to": "rea/node_modules"
+      },
+      {
+        "from": "resources/scopesentry",
+        "to": "scopesentry"
       }
     ],
     "portable": {

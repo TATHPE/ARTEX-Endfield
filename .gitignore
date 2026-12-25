@@ -54,6 +54,10 @@ Thumbs.db
 # 调度器运行/模拟产生的事件日志（测试产物，不提交）
 *-events.csv
 
+# ScopeSentry 一键部署：compose 随包，但运行期数据与随机口令不提交
+/shell/resources/scopesentry/data/
+/shell/resources/scopesentry/.env
+
 # bench 基准测试相关（本地产物，不提交）
 /bench/
 /Dockerfile.bench

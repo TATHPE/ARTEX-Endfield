@@ -935,6 +935,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/mcp/{id}/refresh", s.pgRefreshMCP)
 	// 资产同步 — ScopeSentry 数据源
 	mux.HandleFunc("GET /api/sync/scopesentry/status", s.syncSSStatus)
+	mux.HandleFunc("GET /api/sync/scopesentry/deploy-status", s.ssDeployStatus)
+	mux.HandleFunc("POST /api/sync/scopesentry/deploy", s.ssDeployStart)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)
 	mux.HandleFunc("GET /api/sync/scopesentry/projects", s.syncSSProjects)
 	mux.HandleFunc("GET /api/sync/scopesentry/tasks", s.syncSSTasks)
