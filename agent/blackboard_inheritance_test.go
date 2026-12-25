@@ -82,26 +82,44 @@ func TestGraphOverviewExpandsAssociatedCompanyScope(t *testing.T) {
 	if !ok {
 		t.Fatalf("coverage missing: %#v", overview["coverage"])
 	}
-	scopeRows, ok := coverage["scope"].([]map[string]any)
-	if !ok || len(scopeRows) != 1 {
-		t.Fatalf("task scope missing: %#v", coverage["scope"])
+	// coverage.scope was removed from graph_overview by 06a43f3 (精简态势概览字段).
+	// Verify the company association still lands in task_scope and that the
+	// associated company's scope rules remain intact for scope-based queries.
+	taskScopes, err := assets.ListTaskScope(task.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	companyScope, ok := scopeRows[0]["company_scope"].([]map[string]any)
-	if !ok || len(companyScope) != len(inputs) {
-		t.Fatalf("company scope not expanded: %#v", scopeRows[0])
-	}
-	kinds := make(map[string]string, len(companyScope))
-	for _, rule := range companyScope {
-		kinds[fmt.Sprint(rule["kind"])] = fmt.Sprint(rule["value"])
-	}
-	for _, input := range inputs {
-		if kinds[input.Kind] != input.Value {
-			t.Errorf("scope %s=%q want %q", input.Kind, kinds[input.Kind], input.Value)
+	hasCompanyScope := false
+	for _, ts := range taskScopes {
+		if ts.Kind == "company" && ts.CompanyID != nil && *ts.CompanyID == companyID {
+			hasCompanyScope = true
 		}
 	}
-	keywords, ok := scopeRows[0]["company_keywords"].([]string)
-	if !ok || len(keywords) != 1 || keywords[0] != keyword {
-		t.Fatalf("company keywords missing: %#v", scopeRows[0]["company_keywords"])
+	if !hasCompanyScope {
+		t.Fatalf("associated company missing from task scope: %#v", taskScopes)
+	}
+	companyRules, err := companies.GetScope(companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleKinds := make(map[string]bool, len(companyRules))
+	keywordOK := false
+	for _, r := range companyRules {
+		ruleKinds[r.Kind] = true
+		if r.Kind == "keyword" && strings.EqualFold(r.Value, keyword) {
+			keywordOK = true
+		}
+	}
+	for _, input := range inputs {
+		if !ruleKinds[input.Kind] {
+			t.Errorf("company scope kind missing: %s", input.Kind)
+		}
+	}
+	if !keywordOK {
+		t.Fatalf("company keyword rule missing or mismatch: %#v", companyRules)
+	}
+	if _, ok := coverage["denominator"]; !ok {
+		t.Fatalf("coverage denominator missing: %#v", coverage)
 	}
 	if hc, _ := coverage["host_count"].(int); hc < 1 {
 		t.Fatalf("company asset host not counted in agent context: %#v", coverage["host_count"])

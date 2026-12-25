@@ -59,7 +59,7 @@ func TestInterceptApprovalFilters(t *testing.T) {
 			}
 		}
 	}
-	if _, err := d.Exec(`UPDATE intercept_pending SET created_at='2099-01-01' WHERE task_id IN ($1,$2)`, scope, scope+"-other"); err != nil {
+	if _, err := d.Exec(`UPDATE intercept_pending SET created_at='2099-01-01T00:00:00Z' WHERE task_id IN ($1,$2)`, scope, scope+"-other"); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -144,6 +144,9 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	modelInput := json.RawMessage(`{"script_files":[{"path":"scripts/check.py","content":"https://example.test/a?x=100%"}]}`)
 	searchID, err := d.CreateDecidedIntercept(0, 0, scope, "search-agent", "Bash", []byte(`{"command":"python3 scripts/check.py"}`), "denied", "[模型] searched", &InterceptAudit{ModelInput: modelInput, Output: "response contains example.test"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Exec(`UPDATE intercept_pending SET created_at='2099-01-01T00:00:00Z' WHERE id=$1`, searchID); err != nil {
 		t.Fatal(err)
 	}
 	rows, total, err = d.ListTaskInterceptsPage(scope, 1, 20, InterceptApprovalFilter{Search: "example.test"})
