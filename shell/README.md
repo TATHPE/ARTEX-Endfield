@@ -29,7 +29,7 @@
 ```powershell
 # 在仓库根执行；版本号只需改 web/package.json 的 version（单一来源，自动同步到 shell/package.json）
 node shell/tools/build-desktop.mjs
-# 可选参数：--src <旧payload源目录>（默认 ../build/payload） · --out <输出目录>（默认 shell/dist） · --skip-web
+# 可选参数：--src <底座目录>（默认自动探测桌面版 resources 等候选，缺文件立即报错） · --out <输出目录>（默认 shell/dist） · --skip-web
 ```
 
 `tools/build-desktop.mjs` 会依次自动完成：

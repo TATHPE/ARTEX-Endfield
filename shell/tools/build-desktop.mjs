@@ -36,9 +36,65 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv);
-const payloadSrc = path.resolve(args.src || path.join(projectRoot, 'build', 'payload'));
+
+// BEGIN resolvePayloadSrc
+// Base runtime markers required in a payload --src directory. Resolved and
+// validated BEFORE any web/Go build runs so a missing base fails in milliseconds.
+function resolvePayloadSrc(explicitSrc, pathsCfg) {
+  const markers = [
+    'pgsql/bin/pg_ctl.exe',
+    'pgsql/bin/initdb.exe',
+    'pgsql/bin/postgres.exe',
+    'pgsql/bin/vcruntime140.dll',
+    'pgsql/bin/vcruntime140_1.dll',
+    'pgsql/bin/msvcp140.dll',
+    'node/node.exe',
+    'rea/node_modules/rea-agents/scripts/rea.mjs',
+  ];
+  const missing = (dir) => markers.filter((m) => !fs.existsSync(path.join(dir, ...m.split('/'))));
+  const fmtList = (arr) => arr.map((m) => '    - ' + m).join('\n');
+
+  if (explicitSrc) {
+    const p = path.resolve(explicitSrc);
+    if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) {
+      throw new Error(`--src directory does not exist: ${p}`);
+    }
+    const m = missing(p);
+    if (m.length) {
+      throw new Error(`--src 指定的目录缺少必要底座文件（不回退到其他目录）：\n${p}\n缺少：\n${fmtList(m)}`);
+    }
+    return p;
+  }
+
+  const tried = [];
+  for (const c of pathsCfg.candidates) {
+    const dir = path.resolve(c);
+    const m = missing(dir);
+    if (!m.length) return dir;
+    tried.push(`  - ${dir}（缺 ${m.length} 项：${m.slice(0, 2).join(', ')}${m.length > 2 ? ' ...' : ''}）`);
+  }
+  throw new Error(
+    '未找到可用的默认打包底座目录（已删除的旧 build/payload 不会再用作默认）。请传 --src <含 pgsql/node/rea 的底座目录>。\n已尝试候选：\n' +
+      tried.join('\n'),
+  );
+}
+// END resolvePayloadSrc
+
+let payloadSrc;
+try {
+  payloadSrc = resolvePayloadSrc(args.src, {
+    candidates: [
+      path.join(projectRoot, 'build', 'shell', 'dist', 'win-unpacked', 'resources'),
+      path.join(shellDir, 'dist', 'win-unpacked', 'resources'),
+      path.join(projectRoot, 'build', 'payload'),
+    ],
+  });
+} catch (e) {
+  die(e.message);
+}
 const outDir = path.resolve(args.out || path.join(shellDir, 'dist'));
 const payloadDir = path.join(repoRoot, 'payload');
+console.log(`[build-desktop] resolved payload base (--src) = ${payloadSrc}`);
 
 function log(msg) {
   console.log(`[build-desktop] ${msg}`);
