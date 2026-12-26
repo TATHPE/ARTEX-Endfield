@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+（暂无）
+
+## [2.2.3] - 2026-12-25
+
 ### Added
 
 - **ScopeSentry 使用入口与「连接已有实例」**：「功能 → 资产同步」页顶部新增常驻「ScopeSentry 使用入口」卡，直接展示本机 ScopeSentry 运行状态与 MCP 连接状态，提供「打开 ScopeSentry 控制台」按钮（在系统浏览器打开 `http://127.0.0.1:8082` 原生网页）。本机 `8082` 已运行 ScopeSentry 但 ARTEX 未连接时，优先展示「一键连接已有 ScopeSentry」（新增 `POST /api/sync/scopesentry/connect`：自动读取容器内 `PASSWORD` 文件或日志初始口令/支持手动填管理员密码 → 登录创建 API Key → 启用 MCP 发现 17 工具并绑定 `scopesentry` 技能），**不再向已有实例的用户展示「一键部署」按钮**，避免误跑 compose 撞端口或重建已有容器。
@@ -22,6 +26,8 @@
 
 - **桌面安装包一键可复现构建**：新增 `shell/tools/build-desktop.mjs`，版本号统一取自 `web/package.json` 自动同步到 `shell/package.json`（不再两处手改），自动重建前端静态页与内嵌后端、以仓库最新 `skills/` 和文档组装干净 `payload/`（剔除 `pgdata`/`config.json`/`jwt.key` 等运行数据，硬校验 MSVC DLL 与 REA 入口），打包前后断言防泄漏与二进制一致性；网页 `favicon.ico`/`icon.png` 同步换为最新方案①图标，桌面测试打包源图标与 NSIS/应用图标统一；ScopeSentry `extraResources` 增加 `filter` 排除 `.env` 与 `data/`；`after-pack.js` 支持读取 `ELECTRON_BUILDER_CACHE` 且找不到 rcedit 时直接报错。
 - **逆向分析页不再预置分析目标**：原先内置的「只读、单文件、不执行、不联网、不利用」模板已移除，改为**由使用者自己填写**；未填写时「创建分析任务」按钮禁用并提示「请填写分析目标」。应用不强制任何模板或约束，任务的 `goal` 即使用者原文。
+
+- **打包脚本默认底座来源防坑（紧随发版的收尾提交）**： 的  默认值改为按候选顺序自动探测并前置校验 pgsql/MSVC/node/rea 标记文件（不再死指已删除的旧 ），显式  严格校验不自动回退。
 
 ### 已知限制 / 待办
 
