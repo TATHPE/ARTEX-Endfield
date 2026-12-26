@@ -27,7 +27,7 @@
 - **桌面安装包一键可复现构建**：新增 `shell/tools/build-desktop.mjs`，版本号统一取自 `web/package.json` 自动同步到 `shell/package.json`（不再两处手改），自动重建前端静态页与内嵌后端、以仓库最新 `skills/` 和文档组装干净 `payload/`（剔除 `pgdata`/`config.json`/`jwt.key` 等运行数据，硬校验 MSVC DLL 与 REA 入口），打包前后断言防泄漏与二进制一致性；网页 `favicon.ico`/`icon.png` 同步换为最新方案①图标，桌面测试打包源图标与 NSIS/应用图标统一；ScopeSentry `extraResources` 增加 `filter` 排除 `.env` 与 `data/`；`after-pack.js` 支持读取 `ELECTRON_BUILDER_CACHE` 且找不到 rcedit 时直接报错。
 - **逆向分析页不再预置分析目标**：原先内置的「只读、单文件、不执行、不联网、不利用」模板已移除，改为**由使用者自己填写**；未填写时「创建分析任务」按钮禁用并提示「请填写分析目标」。应用不强制任何模板或约束，任务的 `goal` 即使用者原文。
 
-- **打包脚本默认底座来源防坑（紧随发版的收尾提交）**： 的  默认值改为按候选顺序自动探测并前置校验 pgsql/MSVC/node/rea 标记文件（不再死指已删除的旧 ），显式  严格校验不自动回退。
+- **打包脚本默认底座来源防坑（紧随发版的收尾提交）**：`build-desktop.mjs` 的 `--src` 默认值改为按候选顺序自动探测并前置校验 pgsql / MSVC / node / rea 标记文件（不再死指已删除的旧 `build/payload`），显式 `--src` 严格校验不自动回退。
 
 ### 已知限制 / 待办
 
